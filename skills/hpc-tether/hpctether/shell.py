@@ -128,6 +128,44 @@ def split_segments_ops(line: str) -> list[tuple[str, str]]:
     return segments
 
 
+def mask_quoted(text: str) -> str:
+    """``text`` with every character inside quotes replaced by ``_``.
+
+    The quote characters stay and the length does not change, so a match
+    found on the result can be read back from ``text`` at the same span.
+    Shell syntax is never inside quotes: ``printf "<date> sets"``, ``grep
+    '[^>]*'``, ``awk 'NR>1'`` hold no redirect. Substitutions are masked
+    before this runs (:func:`mask_substitutions`) and scanned on their own,
+    so ``"$(cmd > f)"`` is still seen. An unterminated quote returns ``text``
+    unchanged: a scan that lost track of the quoting reads everything.
+    """
+    out: list[str] = []
+    quote: str | None = None
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if quote:
+            if ch == quote:
+                quote = None
+                out.append(ch)
+            elif ch == "\\" and quote == '"' and i + 1 < n:
+                out.append("__")
+                i += 1
+            else:
+                out.append("_")
+            i += 1
+            continue
+        if ch == "\\" and i + 1 < n:
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+        out.append(ch)
+        i += 1
+    return text if quote else "".join(out)
+
+
 def cd_target(segment: str, paths: dict[str, str], home: str | None = None) -> str | None:
     """The absolute directory ``segment`` changes into, if it is exactly
     ``cd <absolute-path>``, ``cd <role>[/sub]`` or ``cd ~[/sub]`` (with a

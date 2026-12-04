@@ -706,3 +706,47 @@ class TestSubstitutionMasking(unittest.TestCase):
         self.assertNotIn("$(", masked)
         self.assertNotIn("`", masked)
         self.assertEqual(shell.unmask(masked, orig), line)
+
+
+class TestQuotedTextIsNotARedirect(unittest.TestCase):
+    """A `>` or `<` inside quotes is text. The redirect scan ran on raw text,
+    so format strings, regexes and awk conditions read as writes; one read
+    as a forbidden write outside the roots. Payloads from real sessions."""
+
+    def test_quoted_angle_brackets_are_reads(self):
+        for script in (
+            'echo "== LAND $c $f (< ours  > stock)"',
+            f'printf "%7d  rest/<date> sets\\n" $(find {SCRATCH}/a -mindepth 3 -maxdepth 3 -type d | wc -l)',
+            "grep -h -o -E 'id=\"(GRID|COMP_OCN)\"[^>]*value=\"[^\"]*\"' env_build.xml",
+            "grep -E 'id=\"(STOP_N)\"' env_run.xml | sed 's/<entry //;s/ *\\/>//' | tr -s ' '",
+            'echo "HIS ARCHIVE $p $d -> staged copy"',
+            'echo "a \\" > b"',
+        ):
+            with self.subTest(script=script):
+                self.assertIsNone(worst(script))
+
+    def test_awk_condition_is_not_a_redirect(self):
+        # awk itself is still an interpreter; the `NR>1` is no write.
+        report = guard.classify("ls -l | awk 'NR>1{print $5}'", roots=ROOTS,
+                                scratch=SCRATCH, paths=PATHS)
+        self.assertEqual([v.kind for v in report.violations], [guard.INTERPRETER])
+
+    def test_real_redirects_are_still_seen(self):
+        for script, kind in (
+            ('echo "a" > /etc/x', guard.FORBIDDEN),
+            ('echo a > "/etc/x"', guard.FORBIDDEN),
+            ('echo "$(ls > /etc/x)"', guard.FORBIDDEN),
+            ('echo \\"x > /etc/y', guard.FORBIDDEN),
+            ('echo "unterminated > /etc/x', guard.FORBIDDEN),
+            (f'echo a >"{SCRATCH}/a b"', guard.WRITE),
+            (f"echo 'x' >> {SCRATCH}/log", guard.WRITE),
+        ):
+            with self.subTest(script=script):
+                self.assertEqual(worst(script), kind)
+
+    def test_mask_keeps_length_and_quotes(self):
+        text = "printf \"<a> \\\" b\" 'c>d' > f"
+        masked = shell.mask_quoted(text)
+        self.assertEqual(len(masked), len(text))
+        self.assertEqual(masked.count(">"), 1)
+        self.assertEqual(shell.mask_quoted('echo "open > x'), 'echo "open > x')

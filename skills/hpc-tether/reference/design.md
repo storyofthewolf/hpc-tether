@@ -136,9 +136,18 @@ runs in the transport, so it applies to every verb, not only `hpc-run`.
 Two reviews each found a dozen more spellings past
 it, nearly all one bug: the guard parses a command's options differently from
 the real tool. Each round of fixes added rules and each review found more, so
-the guard is frozen. Only gaps an agent might plausibly write, and
-false refusals of harmless reads, get fixed; the rest are listed under "Known
-limits". The audit log of real use, not another review, is the test set.
+the guard grows only from real use: gaps an agent might plausibly write, and
+false refusals of harmless reads, seen more than once in the audit log or a
+session review. The rest are listed under "Known limits". The audit log of
+real use, not another review, is the test set.
+
+A change must state a general rule in one sentence, without naming a
+spelling; one that can't is a refusal message to improve, not a guard
+change. Parser and table changes come before new rules, and a general rule
+deletes the special cases it covers. The rules so far:
+
+- Text inside quotes is never shell syntax: a `>` in a format string, a
+  regex or an awk condition is not a redirect.
 
 ## How the guard is built
 

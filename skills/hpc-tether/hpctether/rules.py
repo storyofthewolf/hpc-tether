@@ -49,6 +49,7 @@ from hpctether.commands import (
 )
 from hpctether.shell import (
     SUBST_PLACEHOLDER,
+    mask_quoted,
     path_args,
     short_flags,
     strip_wrappers,
@@ -230,10 +231,11 @@ _REDIRECT_RE = re.compile(r"\d*>>?\s*([^\s;|&)]+)")
 
 def redirects(segment: str, lineno: int, line: str, ctx) -> list[Violation]:
     """Every redirect to a file in ``segment``, checked on the raw text so
-    ``>file`` (no space) is seen."""
+    ``>file`` (no space) is seen. A ``>`` inside quotes is text, not a
+    redirect; a quoted target is read whole."""
     out = []
-    for match in _REDIRECT_RE.finditer(segment):
-        target = match.group(1)
+    for match in _REDIRECT_RE.finditer(mask_quoted(segment)):
+        target = segment[match.start(1):match.end(1)]
         if target.startswith("&") or target in _SAFE_REDIRECT:
             continue
         out.append(confined_write(
