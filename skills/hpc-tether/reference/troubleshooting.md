@@ -98,19 +98,13 @@ output — payload output streams as it is produced, so a kill mid-loop leaves
 the earlier lines on screen and looks exactly like a short result. Never report
 an empty body as data without having checked the code that came with it.
 
-## Two payload-text traps
+## One failing command ends the payload
 
-**`<` or `>` inside a quoted pattern reads as a redirect.** The guard's scan is
-lexical, so `diff a b | grep -E "^[<>]"` is refused at write tier (exit 77,
-`redirects output to ']"'`). Nothing is sent, so it errs on the safe side. Do not
-answer it with `--allow-write`: the payload writes nothing, and the token
-would approve a write that is not there. Spell the pattern without the
-characters instead, e.g. keep diff bodies with `grep -vE '^(---|[0-9])'`.
-
-**One failing pipeline ends the payload.** A payload stops at the first
-pipeline whose status is nonzero: `diff` of two files that differ (exit 1),
-`grep` or `grep -c` with no match (exit 1). Every later section is silently
-skipped, and the payload exits 1. Seen three times in one session, each time
-looking like a short result. When a payload has several sections, end each
-check that may legitimately "fail" with `|| true`, or give it its own call.
-Then read the exit code as above.
+A payload stops at the first command or pipeline whose status is nonzero:
+`diff` of two files that differ (exit 1), `grep` or `grep -c` with no match
+(exit 1). Every later section is skipped, and stderr says where:
+`hpc-tether: payload stopped at line N (exit 1): grep -c ...`, with the
+pipeline's statuses when there are several. Seen three times in one session
+before that line existed, each time looking like a short result. When a
+payload has several sections, end each check that may legitimately "fail"
+with `|| true`, or give it its own call. Then read the exit code as above.

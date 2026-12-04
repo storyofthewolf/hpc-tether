@@ -98,7 +98,8 @@ anyway:
 - writes and `hpc-push` whose every target is inside (push makes the
   missing directory);
 - `sbatch` of a job script inside;
-- code run after `cd $HPC_SANDBOX/... &&` (improvise).
+- code run from inside: after `cd $HPC_SANDBOX/...` on a line of its own,
+  or `cd $HPC_SANDBOX/... &&` (improvise).
 
 The sandbox never raises the level and never waives `git push`, job control
 by id, or a trusted script's `confirm` match. Put work there when the user or the
@@ -126,9 +127,12 @@ payload, or re-spell it in Python or a nested shell, to get it through.
   - **Any write outside the write roots, or inside a `protected` path**
     (scratch plus `[policy] write_roots`, through the aliases): every target the guard sees, including redirects,
     git repositories and NCO/CDO outputs. A target it can't place counts as
-    outside. A relative path is placed only by `cd <dir> &&` before it on the
-    same line, or by the login directory in a payload with no `cd`.
-    Otherwise use an absolute or `$HPC_ROLE/...` path.
+    outside. A relative path is placed by a `cd <dir>` before it on a line
+    of its own (or ended by `;`), by `cd <dir> &&` before it on the same
+    line, or by the login directory in a payload with no `cd`. A call to a
+    function of the payload's that may `cd` leaves the directory unknown,
+    and a function body's own relative paths are never placed. Otherwise
+    use an absolute or `$HPC_ROLE/...` path.
   - **In-place editing** (`sed -i`, `perl -i`, `vi`, `ex`, `ed`, `patch`), and
     **a code file written into a script root**.
   - **A link (`ln`) to anything outside the write roots**, and **setting a

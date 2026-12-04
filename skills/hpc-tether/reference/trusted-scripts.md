@@ -39,14 +39,18 @@ The guard recognizes a trusted script only by a path it can name for certain:
 - a site role: `python $HPC_REPO/my-script.py check CASE`
 - `~/`, when the site declares a `home` path role:
   `python ~/code/analysis/plot.py`
+- relative, on a later line than `cd <absolute, role or ~>` on a line of
+  its own or ended by `;` (every payload runs under `set -e`, so the lines
+  after it run there): `cd ~/code/analysis` then `python summarize.py`
 - relative, in the pipeline directly after `cd <absolute, role or ~> &&` on
   the same line: `cd ~/code/analysis && python summarize.py`, or
   `cd ~/code/analysis && python summarize.py | tail`
 
-`~user`, `$HOME` or any other variable, a glob, a `..`, a `cd` joined by `;`
-or on its own line, or another `&&`, `;`, `||` or `&` between the `cd` and
-the script leaves it
-unrecognized, and so treated as inline code. So does `~` in a payload that
+`~user`, `$HOME`, a variable not assigned once to a literal path, a glob, a
+`..`, a `cd` inside an `if` or loop, or another `&&`, `;`, `||` or `&`
+between a `cd ... &&` and the script (`cd X && a; python s.py`: a `cd` that
+fails inside `&&` does not stop the payload) leaves it unrecognized, and so
+treated as inline code. So does `~` in a payload that
 assigns `HOME`. `python -c`, `python -m`, `python - <<EOF`, a nested `bash -c`
 and a `.py` outside every root are always inline code, including one written
 to scratch. A payload may not reassign a site role (`HPC_REPO=...` is

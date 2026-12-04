@@ -74,11 +74,11 @@ command line before concluding anything about "every worker".
 
 ### 3. What does the log actually say?
 
-Write a script and run it through `bin/hpc-run`:
+Read it with `bin/hpc-read`, a fixed tool that works at every profile:
 
 ```bash
-tail -40 "$HPC_RUNDIR/<logfile>"   # progress, per-item completion, end summary
-head -25 "$HPC_RUNDIR/<logfile>"   # startup failures live here
+bin/hpc-read rundir:<logfile> --tail 40   # progress, per-item completion, end summary
+bin/hpc-read rundir:<logfile> --head 25   # startup failures live here
 ```
 
 **For a fast failure, read the head, not the tail.** SLURM epilogue writes a
@@ -207,10 +207,10 @@ Lmod init.
 
 A job that dies in six seconds may have waited a day in the queue first. Run
 the submit script's environment setup and any dependency check **on a login
-node before `sbatch`**. Write it as a script and run it through `bin/hpc-run`:
+node before `sbatch`**. Send it to `bin/hpc-run` on stdin:
 
 ```bash
-# preflight.sh
+bin/hpc-run --allow-exec - <<'EOF'   # `source` and `python -c` are interpreter tier
 set +u
 source /usr/share/lmod/lmod/init/bash
 module load <module>
@@ -219,10 +219,7 @@ type -t module
 command -v python
 python -c 'import <deps>'
 test -d "$HPC_CASE" || { echo "missing: $HPC_CASE" >&2; exit 1; }
-```
-
-```bash
-bin/hpc-run preflight.sh --allow-exec   # `source` and `python -c` are interpreter tier
+EOF
 ```
 
 This needs profile `improvise`, and `--allow-exec` makes the approval hook ask
