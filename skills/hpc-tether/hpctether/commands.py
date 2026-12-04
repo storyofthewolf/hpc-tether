@@ -117,7 +117,7 @@ GIT_READ = frozenset(
     {
         "status", "log", "diff", "show", "rev-parse",
         "ls-files", "ls-remote", "describe", "blame", "shortlog",
-        "cat-file", "rev-list",
+        "cat-file", "rev-list", "ls-tree",
     }
 )
 
@@ -125,7 +125,7 @@ GIT_READ = frozenset(
 #: `git config user.email x` writes, `git branch -D main` deletes a branch,
 #: `git remote add` rewrites remotes. These sat in _GIT_READ, so every mutating
 #: form of them reached read tier and was sent with no confirmation at all.
-GIT_DUAL_MODE = frozenset({"config", "branch", "remote", "tag", "stash", "notes"})
+GIT_DUAL_MODE = frozenset({"config", "branch", "remote", "tag", "stash", "notes", "reflog"})
 
 #: Flags that make a dual-mode subcommand a pure read.
 GIT_READ_ONLY_FLAGS = frozenset(

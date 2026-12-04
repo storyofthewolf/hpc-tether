@@ -491,6 +491,10 @@ def _git_reads(sub: str | None, args: list[str]) -> bool:
         # Bare `git stash` stashes the working tree: a write. Its reads are
         # the `list` and `show` subcommands.
         return bool(args) and args[0] in ("list", "show")
+    if sub == "reflog":
+        # `git reflog`, `reflog show`, `reflog -n 12` read; `expire` and
+        # `delete` drop entries.
+        return not {"expire", "delete"} & set(args)
     query = [t for t in args if t in GIT_READ_ONLY_FLAGS]
     operands = [t for t in args if not t.startswith("-")]
     flags = [t for t in args if t.startswith("-")]

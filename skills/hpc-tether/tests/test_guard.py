@@ -750,3 +750,28 @@ class TestQuotedTextIsNotARedirect(unittest.TestCase):
         self.assertEqual(len(masked), len(text))
         self.assertEqual(masked.count(">"), 1)
         self.assertEqual(shell.mask_quoted('echo "open > x'), 'echo "open > x')
+
+
+class TestGitReadSubcommands(unittest.TestCase):
+    """`git ls-tree` and a listing `git reflog` read; both were refused as
+    writes in real sessions."""
+
+    def test_reads(self):
+        for script in (
+            f"git -C {WRITABLE}/models/x ls-tree --name-only HEAD src/",
+            f"git -C {WRITABLE}/models/x reflog --date=iso -n 12",
+            f"git -C {WRITABLE}/models/x reflog show main",
+            f"cd {WRITABLE}/models/x && git reflog",
+        ):
+            with self.subTest(script=script):
+                self.assertIsNone(worst(script))
+
+    def test_reflog_expire_and_delete_write(self):
+        for script in (
+            f"git -C {WRITABLE}/models/x reflog expire --expire=now --all",
+            f"git -C {WRITABLE}/models/x reflog delete HEAD@{{1}}",
+        ):
+            with self.subTest(script=script):
+                report = guard.classify(script, roots=ROOTS, scratch=SCRATCH, paths=PATHS)
+                self.assertEqual(report.worst(), guard.WRITE)
+                self.assertTrue(report.violations[0].token)
