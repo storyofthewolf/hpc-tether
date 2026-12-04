@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import sys
 import unittest
 from pathlib import Path

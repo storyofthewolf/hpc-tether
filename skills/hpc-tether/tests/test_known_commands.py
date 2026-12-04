@@ -5,6 +5,7 @@ Once an unrecognized command passed as a read, so `ncks -O`,
 improvise and --allow-exec, like an interpreter.
 """
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import unittest
 
 from hpctether import commands, guard, profile, transport

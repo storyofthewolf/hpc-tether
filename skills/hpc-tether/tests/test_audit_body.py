@@ -1,5 +1,6 @@
 """Every hpc-run payload is kept whole in the audit log."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import tempfile

@@ -1,5 +1,6 @@
 """hpc-push and the floor: write roots, script roots, git-tracked files."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import os
 import shlex
 import subprocess

@@ -22,6 +22,9 @@ def manifest_path() -> Path:
     override = os.environ.get("HPC_TETHER_MANIFEST")
     if override:
         return Path(override).expanduser()
+    testing = os.environ.get("HPC_TETHER_TEST_STATE")  # tests/isolate_state.py
+    if testing:
+        return Path(testing) / "manifest.json"
     return Path.home() / ".cache" / "hpc-tether" / "manifest.json"
 
 

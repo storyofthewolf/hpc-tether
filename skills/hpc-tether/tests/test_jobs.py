@@ -8,6 +8,7 @@ dropped every row it could not split.
 
 from __future__ import annotations
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import importlib.util
 import os
 import subprocess

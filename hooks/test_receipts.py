@@ -1,5 +1,6 @@
 """The receipts hook: the user sees what the toolkit did, from the audit log."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import importlib.util
 import io
 import json

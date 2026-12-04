@@ -6,6 +6,7 @@ rather than on a command line because the hook is live in the session that
 develops it: a Bash tool command whose text contains ``ssh host ...`` is
 exactly what the hook blocks, test harness or not.
 """
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import subprocess

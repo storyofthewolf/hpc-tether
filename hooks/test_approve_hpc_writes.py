@@ -1,5 +1,6 @@
 """The approval hook: every hpc-tether token goes to the user."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import importlib.util
 import json
 import re

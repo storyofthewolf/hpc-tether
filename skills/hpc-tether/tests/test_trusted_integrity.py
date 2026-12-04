@@ -6,6 +6,7 @@
    modified or untracked code file (run on the cluster, exit 78).
 """
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import subprocess
 import tempfile
 import unittest

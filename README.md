@@ -275,9 +275,10 @@ installed globally and a Python upgrade can't break it. Without numpy and
 netCDF4 (a plain `pytest` run), the `hpc-nc` tests are skipped. One test
 needs bash 4 or newer, which macOS does not ship (`brew install bash`).
 
-Use pytest, not `python -m unittest`: `tests/conftest.py` points the audit
-log at a temporary file, and only pytest loads it. Under unittest the tests
-write into your real audit log.
+No test touches your real audit log, manifest or receipts, under pytest,
+`python -m unittest` or a single file run alone: every test module imports
+`tests/isolate_state.py`, which points them at a temporary directory, and a
+test checks that every module does.
 
 ## Reporting a false refusal
 

@@ -5,6 +5,7 @@ The full re-exec path needs a <3.11 interpreter and is checked by hand
 that run everywhere.
 """
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import sys
 import unittest
 from pathlib import Path

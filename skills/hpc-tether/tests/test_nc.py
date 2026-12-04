@@ -5,6 +5,7 @@ with HPC_PYTHON_BIN pointing at this interpreter, so everything but ssh is
 exercised. Needs numpy and netCDF4 here; skipped without them.
 """
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import subprocess

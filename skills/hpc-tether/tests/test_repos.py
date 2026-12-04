@@ -5,6 +5,7 @@ mode, whether or not it sits in a write root, and listing it does not make it
 one.
 """
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import unittest
 
 from hpctether import guard

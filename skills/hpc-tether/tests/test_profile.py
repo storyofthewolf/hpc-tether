@@ -5,6 +5,7 @@ comes before the token checks, so a payload the profile forbids is refused
 even with every token passed.
 """
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import tempfile

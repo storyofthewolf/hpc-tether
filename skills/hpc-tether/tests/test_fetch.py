@@ -7,6 +7,7 @@ the one that matters most: it pins that no spelling of --delete can appear.
 
 from __future__ import annotations
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import importlib.util
 import os
 import sys

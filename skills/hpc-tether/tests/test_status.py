@@ -6,6 +6,7 @@ itself, so it is isolated under unittest as well as pytest.
 
 from __future__ import annotations
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import subprocess

@@ -1,5 +1,6 @@
 """The plugin's hooks.json runs both hooks, under any python3 on PATH."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import shutil

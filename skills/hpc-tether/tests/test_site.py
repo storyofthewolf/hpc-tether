@@ -1,5 +1,6 @@
 """Site-file location: user config outside the package, templates inside it."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 from pathlib import Path
 
 import pytest

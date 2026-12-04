@@ -1,5 +1,6 @@
 """hpc-run refuses a payload that names an undefined `$HPC_*` role."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import tempfile

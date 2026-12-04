@@ -77,6 +77,9 @@ def audit_dir():
     if override:
         path = os.path.expanduser(override)
         return os.path.dirname(path) if path.endswith(".jsonl") else path
+    testing = os.environ.get("HPC_TETHER_TEST_STATE")  # tests/isolate_state.py
+    if testing:
+        return testing
     return os.path.join(os.path.expanduser("~"), ".local", "state", "hpc-tether")
 
 

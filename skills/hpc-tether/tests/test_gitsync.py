@@ -1,6 +1,7 @@
 """[repos] origin check: normalizers agree, and the cluster-side
 check stops the payload when the checkout mirrors a different repository."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import subprocess
 import tempfile
 import unittest

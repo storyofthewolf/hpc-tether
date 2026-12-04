@@ -9,6 +9,7 @@ when the local find is not GNU.
 
 from __future__ import annotations
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import gzip
 import json
 import os

@@ -1,5 +1,6 @@
 """The agent never writes the site files: Edit/Write and plain Bash spellings."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import subprocess

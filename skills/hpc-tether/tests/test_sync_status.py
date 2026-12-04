@@ -3,6 +3,7 @@
 Local repos are real (a bare origin plus a clone); the cluster side is the
 remote script run locally, or canned output. Nothing connects."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import subprocess

@@ -3,6 +3,7 @@ options, sed programs, wrappers, role reassignment, links, write forms.
 
 Each case once classified lower than it acts.
 """
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import sys
 import unittest
 from pathlib import Path

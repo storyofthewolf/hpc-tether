@@ -1,6 +1,7 @@
 """Checks made before anything is sent: the invoked script is tracked, a
 push precheck survives a git failure, a job name is not repeated, and every
 refusal is audited."""
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import shlex

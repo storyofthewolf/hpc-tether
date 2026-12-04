@@ -6,6 +6,7 @@ dropped (``Violation.token`` False), so nothing asks; outside, everything
 asks as before. Plus the per-session ``unattended`` switch.
 """
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import json
 import os
 import tempfile

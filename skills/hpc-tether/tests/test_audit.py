@@ -7,6 +7,7 @@ replacing subprocess.run with a stub that returns a completed process.
 
 from __future__ import annotations
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import importlib.machinery
 import importlib.util
 import json

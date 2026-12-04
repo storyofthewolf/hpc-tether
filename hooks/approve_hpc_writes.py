@@ -351,7 +351,8 @@ def _unattended(session: str) -> dict | None:
         if base.endswith(".jsonl"):
             base = os.path.dirname(base)
     else:
-        base = os.path.join(os.path.expanduser("~"), ".local", "state", "hpc-tether")
+        base = (os.environ.get("HPC_TETHER_TEST_STATE")  # tests/isolate_state.py
+                or os.path.join(os.path.expanduser("~"), ".local", "state", "hpc-tether"))
     safe = re.sub(r"[^A-Za-z0-9_-]", "_", session) or "none"
     try:
         from datetime import datetime, timezone

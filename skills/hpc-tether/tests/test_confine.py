@@ -4,6 +4,7 @@ Every write the guard can identify must land in a write root (scratch plus
 writable_roots); anything outside, or anything it can't place, is forbidden.
 """
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import unittest
 
 from hpctether import guard, transport

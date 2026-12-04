@@ -1,6 +1,7 @@
 """Gaps closed after the guard was frozen: the few an agent might plausibly
 write, and false refusals of harmless reads. Everything else is a known limit (reference/design.md, "Known limits")."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import os
 import subprocess
 import tempfile

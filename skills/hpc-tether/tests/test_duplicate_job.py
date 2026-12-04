@@ -1,5 +1,6 @@
 """The queue check before a resubmit is part of the submission (§3 issue 4)."""
 
+import isolate_state  # noqa: F401  (first: tests never touch the real audit log)
 import os
 import stat
 import subprocess
