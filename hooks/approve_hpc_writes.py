@@ -244,7 +244,27 @@ def _all_refused(command: str, what: str) -> bool:
     transfer would still need the prompt."""
     if command.count("hpc-run") != 1 or _describe_transfer(command):
         return False
-    return "never sent: " in what
+    return "never sent: " in what and _site_pinned(command)
+
+
+def _site_pinned(command: str) -> bool:
+    """True when hpc-run will judge the payload against the site describe
+    judged it against. Most refusals depend on the site (its profile, its
+    roots), and without ``--site`` hpc-run takes ``HPC_TETHER_SITE`` from
+    its own shell, which this hook can't see. With one site file there is
+    no other site to take."""
+    if _site_arg(_words(command, "hpc-run")):
+        return True
+    if "HPC_TETHER_SITE" in command:
+        return False
+    directory = os.environ.get("HPC_TETHER_SITES") or os.path.join(
+        os.path.expanduser("~"), ".config", "hpc-tether", "sites")
+    try:
+        names = [n for n in os.listdir(os.path.expanduser(directory))
+                 if n.endswith(".toml") and not n.endswith(".trust.toml")]
+    except OSError:
+        return False
+    return len(names) == 1
 
 
 def _describe_run(command: str) -> str:

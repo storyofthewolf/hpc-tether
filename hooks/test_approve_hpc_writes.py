@@ -177,6 +177,20 @@ class TestPlainWords(unittest.TestCase):
         self.set_profile("improvise")
         self.assertIn("Approving --allow-exec", self.reason(cmd))
 
+    def test_a_refusal_silences_only_on_a_pinned_site(self):
+        """Without --site, hpc-run takes HPC_TETHER_SITE from its own shell:
+        describe may have judged another site."""
+        payload = " --allow-exec - <<'EOF'\npython -c 'print(1)'\nEOF"
+        self.set_profile("operate")
+        decide = lambda c: approve.decide({"tool_name": "Bash", "tool_input": {"command": c},
+                                           "permission_mode": "auto"})
+        self.assertIsNone(decide(f"{BIN}/hpc-run{payload}"))  # the only site
+        self.assertIsNone(decide(f"HPC_TETHER_SITE=x {BIN}/hpc-run --site example{payload}"))
+        self.assertIsNotNone(decide(f"HPC_TETHER_SITE=other {BIN}/hpc-run{payload}"))
+        other = (Path(self.tmp) / "sites" / "example.toml").read_text()
+        (Path(self.tmp) / "sites" / "other.toml").write_text(other.replace('"example"', '"other"'))
+        self.assertIsNotNone(decide(f"HPC_TETHER_SITE=example {BIN}/hpc-run{payload}"))
+
     def reason(self, command):
         out = approve.decide({"tool_name": "Bash", "tool_input": {"command": command},
                               "permission_mode": "auto"})

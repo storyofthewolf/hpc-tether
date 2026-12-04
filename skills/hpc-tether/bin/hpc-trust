@@ -129,8 +129,9 @@ def cmd_check(args, target) -> int:
     for use in report.uses:
         print(f"{use.tier:<11} {use.path} {use.args}".rstrip())
     for v in report.violations:
-        # Inside the sandbox roots the profile still decides, but nothing asks.
-        waived = "" if v.token else " (sandbox: no token)"
+        # The profile still decides, but nothing asks: inside the sandbox, or
+        # a git write git can undo.
+        waived = "" if v.token else " (no token needed)"
         print(f"{v.kind:<11} line {v.lineno}: {v.line}{waived}")
     print(f"\nworst tier: {report.worst() or 'read (no token)'}")
     if report.worst() in (guard.FORBIDDEN, guard.TRAVERSAL):

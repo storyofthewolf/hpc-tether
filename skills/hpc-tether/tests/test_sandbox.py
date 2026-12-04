@@ -192,8 +192,8 @@ class TestHpcRun(unittest.TestCase):
             _, out, _ = _run(_load_bin("hpc-trust"), ["--site", "testsite", "check", "-"],
                              "mkdir -p $HPC_SANDBOX/x\nmkdir -p $HPC_SCRATCH/y\n")
         inside, outside = [l for l in out.splitlines() if l.startswith("write")]
-        self.assertIn("(sandbox: no token)", inside)
-        self.assertNotIn("sandbox", outside)
+        self.assertIn("(no token needed)", inside)
+        self.assertNotIn("no token", outside)
 
     def test_never_widens_the_profile(self):
         # Code run inside the sandbox still needs improvise.
