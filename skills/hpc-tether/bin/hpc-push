@@ -404,7 +404,9 @@ def main(argv: list[str] | None = None) -> int:
                 "The remote edit may be the only copy of someone's work. "
                 "Re-pull, reconcile locally, then push again.",
                 "the remote changed since the pull", EXIT_REFUSED)
-    elif not args.force:
+    elif not args.force and not in_sandbox:
+        # Inside a sandbox root the file is the session's own trial output:
+        # it is replaced without --force, and still backed up first.
         return _refuse(
             target, remote_path,
             f"REFUSED — {target.host}:{remote_path} exists but has "

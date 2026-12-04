@@ -45,6 +45,7 @@ file is the judgment around them.
 - **`--force` (push without a manifest entry) needs its own confirmation.**
   It exists for pushing to a destination that was never pulled; the backup
   still happens, but drift cannot be assessed. Say so when proposing it.
+  Inside a sandbox root it is not needed: the file is replaced, backed up.
 - **Tracked-repo files do not go through push at all.** Anything inside a git
   checkout syncs via local → GitHub → HPC `git pull` (`reference/git-sync.md`).
   pull/push is for config files, run scripts, namelists, and data — things

@@ -223,6 +223,43 @@ class TestHpcPush(unittest.TestCase):
         self.assertTrue(any("mkdir -p" in c and "/sandbox/new/dir" in c for c in calls), calls)
 
 
+class TestHpcPushReplace(unittest.TestCase):
+    """A file in the sandbox that was never pulled is replaced without
+    --force (still backed up); outside the sandbox --force is still needed."""
+
+    def push(self, dest, *flags):
+        mod = _load_bin("hpc-push")
+        local = tempfile.NamedTemporaryFile("w", suffix=".in", delete=False)
+        local.write("a\n")
+        local.close()
+        replies = iter([
+            # precheck: an existing file, untracked, directory present
+            mock.Mock(returncode=0, stdout="ab12\nUNTRACKED\nDIR\n", stderr=""),
+            mock.Mock(returncode=0, stdout="COMMITTED\n", stderr=""),
+        ])
+        try:
+            with TempSites(SANDBOX_TOML.format(profile="prepare")), \
+                    mock.patch.object(mod.transport, "run_capture",
+                                      side_effect=lambda *a, **k: next(replies)), \
+                    mock.patch.object(mod.manifest, "lookup", return_value=None), \
+                    mock.patch.object(mod.subprocess, "run",
+                                      return_value=mock.Mock(returncode=0)), \
+                    mock.patch.object(mod.manifest, "record", create=True):
+                return _run(mod, [local.name, "--site", "testsite", "--to", dest, *flags])
+        finally:
+            os.unlink(local.name)
+
+    def test_never_pulled_in_sandbox_is_replaced(self):
+        code, _, err = self.push("sandbox:analysis/trend_vars.in")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("never pulled", err)
+        self.assertNotIn("no manifest entry", err)
+
+    def test_never_pulled_outside_still_needs_force(self):
+        code, _, err = self.push("scratch:trend_vars.in", "--allow-write")
+        self.assertIn("no manifest entry", err)
+
+
 class TestUnattended(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

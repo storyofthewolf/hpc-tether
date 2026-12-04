@@ -255,7 +255,10 @@ classifies the payload a second time with the sandbox roots as its only
 write roots and no `[repos]` mirrors, pairs the two walks in order, and
 drops the token (`Violation.token`) from each construct that stays inside:
 a file write, an `sbatch` whose script paths are inside, code run after
-`cd` into it. If the walks don't pair up, nothing is waived. `git push`,
+`cd` into it. If the walks don't pair up, nothing is waived. `hpc-push`
+into the sandbox needs no `--allow-write`, and replaces a file it never
+pulled without `--force` (the file is still backed up first); a file that
+changed since it was pulled is still refused. `git push`,
 job control by id (`scancel`, `scontrol`) and a trusted script's confirm
 match keep their token: the guard can't see where a trusted script writes,
 and a confirm pattern is the user asking to be asked. (A scope option a
