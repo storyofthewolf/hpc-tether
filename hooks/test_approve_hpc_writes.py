@@ -272,6 +272,14 @@ class TestUnattended(unittest.TestCase):
         self.assertIn("UNATTENDED", out["permissionDecisionReason"])
         self.assertIn("carry on", out["permissionDecisionReason"])
 
+    def test_prose_match_says_to_reword(self):
+        # A local log line that only mentions a tool and a flag (session
+        # review, 2026-12-04): the reason tells the agent to reword it.
+        out = self.decide('python3 step.py log worker "hpc-nc diff done; not done: '
+                          'vars-file overwrite refused (--overwrite, --merge)"', "S1")
+        self.assertEqual(out["permissionDecision"], "deny")
+        self.assertIn("reword that text", out["permissionDecisionReason"])
+
     def test_other_sessions_still_ask(self):
         self.assertEqual(self.decide(f"{BIN}/hpc-run --allow-write -", "S2")["permissionDecision"],
                          "ask")

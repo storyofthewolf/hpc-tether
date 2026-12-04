@@ -365,9 +365,13 @@ def decide(payload: dict) -> dict | None:
         return _decision("deny", (
             head + "This session is UNATTENDED (the user's /hpc-tether:unattended "
             "switch), so nothing that needs the user's approval runs ("
-            + ", ".join(used) + "). Do not retry it or look for another way: "
-            "record it for the user's report and carry on with work that needs "
-            "no token (reads, and work inside the sandbox)."))
+            + ", ".join(used) + "). If this command runs an hpc-* tool with "
+            "that flag, do not retry it or look for another way: record it for "
+            "the user's report and carry on with work that needs no token "
+            "(reads, and work inside the sandbox). If it runs none, and the "
+            "names are only in text it writes (a log or journal line, an echo, "
+            "a commit message), this match is false: reword that text without "
+            "the hpc-* and flag names and run it again."))
     if payload.get("permission_mode") == "bypassPermissions":
         # The generic token label said "replace a file" for a
         # push that would have created one; lead with the specific phrase.
