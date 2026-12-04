@@ -865,3 +865,15 @@ class TestPayloadFunctions(unittest.TestCase):
     def test_undefined_names_stay_unknown(self):
         self.assertEqual(worst('cnt "$d"'), guard.UNKNOWN)
         self.assertEqual(worst('echo "f() {"\nf'), guard.UNKNOWN)
+
+
+class TestXargsHint(unittest.TestCase):
+    def test_refusal_names_the_rewrite_and_the_rewrite_passes(self):
+        report = guard.classify(
+            f"find {SCRATCH}/a -maxdepth 1 -print0 | xargs -0 -I{{}} find {{}} -maxdepth 3",
+            roots=ROOTS, scratch=SCRATCH, paths=PATHS)
+        self.assertEqual(report.worst(), guard.UNKNOWN)
+        self.assertIn('for d in ...; do find "$d"', report.violations[0].message)
+        self.assertIsNone(worst(
+            f"for d in $(find {SCRATCH}/a -mindepth 1 -maxdepth 1 -type d); do "
+            'find "$d" -maxdepth 3; done | wc -l'))

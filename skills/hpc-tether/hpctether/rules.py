@@ -1007,5 +1007,7 @@ def check_segment(
                 lineno, line,
                 f"{wrapper} supplies {verb}'s arguments at run time, so the "
                 "text may not show what it does or writes; behind "
-                f"{wrapper} only {', '.join(sorted(_LATE_OK))} are known", wrapper)]
+                f"{wrapper} only {', '.join(sorted(_LATE_OK))} are known. "
+                f"Give {verb} its arguments directly, or loop over them: "
+                f'`for d in ...; do {verb} "$d" ...; done`', wrapper)]
     return out
