@@ -150,9 +150,18 @@ class TestPrebuiltIsReadTier(unittest.TestCase):
             "cd $HPC_REPO && echo yes | python my-script.py make A",
             "cd $HPC_REPO && printf 'y\\n' | python my-script.py make A | tail -5",
             "cd $HPC_REPO && python my-script.py check A | grep x",
+            # A `cd` of its own holds for the lines after it (set -e).
+            "cd $HPC_REPO\npython my-script.py check A\npython my-script.py check B",
+            'export PATH="$HPC_PYTHON_BIN:$PATH"; cd $HPC_REPO\npython my-script.py check A',
+            f"R={REPO}\ncd $R\npython my-script.py check A",
+            "cd $HPC_REPO\nfor b in p05 p1; do python my-script.py check $b | grep x || true; done",
         ):
             with self.subTest(script=script):
                 self.assertEqual(kinds(script), [])
+
+    def test_loop_records_each_word(self):
+        report = classify("cd $HPC_REPO\nfor b in p05 p1; do python my-script.py check $b; done")
+        self.assertEqual([u.args for u in report.uses], ["check p05", "check p1"])
 
     def test_use_records_absolute_path_root_and_args(self):
         report = classify("cd $HPC_REPO && python my-script.py check A")
@@ -208,8 +217,13 @@ class TestHandRolledStaysStrict(unittest.TestCase):
             "cd ~tester/my-tools && python my-script.py check A",
             "export HOME=/tmp/evil\ncd ~/my-tools && python my-script.py check A",
             "read HOME\ncd ~ && python my-tools/my-script.py check A",
-            "cd $HPC_REPO; python my-script.py check A",
-            "cd $HPC_REPO\npython my-script.py check A",
+            "cd $HPC_REPO || true; python my-script.py check A",
+            "cd $HPC_REPO || true\npython my-script.py check A",
+            "if true; then cd $HPC_REPO; fi\npython my-script.py check A",
+            "cd $HPC_REPO && ls\npython my-script.py check A",
+            "set +e\ncd $HPC_REPO\npython my-script.py check A",
+            "trap '' ERR\ncd $HPC_REPO\npython my-script.py check A",
+            "(\ncd $HPC_REPO\n)\npython my-script.py check A",
             "true || cd $HPC_REPO && python my-script.py check A",
             "cd $HPC_REPO && ls && python my-script.py check A",
             "cd /scratch/tester && python my-script.py check A",

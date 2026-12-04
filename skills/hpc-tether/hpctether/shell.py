@@ -6,8 +6,9 @@ lines (backslash continuations joined), segments split at ``;``, ``&&``,
 substitutions masked in the outer line and returned as bodies of their own,
 words tokenized, and the prefixes that introduce a command (keywords,
 assignments, wrappers such as ``timeout`` or ``env``) stepped over to find
-the command itself. It also tracks the one piece of shell state the guard
-relies on: the directory a ``cd DIR &&`` puts the next command in.
+the command itself. It also tracks the shell state the guard relies on:
+the directory a ``cd DIR &&`` puts the next command in, and what the payload
+makes certain for the lines after it (:func:`line_states`).
 
 It decides nothing. What a command is allowed to do is in
 hpctether/rules.py and hpctether/commands.py; hpctether/guard.py joins
@@ -265,7 +266,7 @@ CD_WORD_RE = re.compile(r"\s*\(?\s*(?:cd|pushd|popd)(?:\s|$)")
 
 #: Any change of directory anywhere in a payload. With none, a relative
 #: write target is relative to the login directory; with one, it is relative
-#: only to a `cd <dir> &&` directly before it on the same line.
+#: only to a directory the parser tracked (see :func:`line_states`).
 ANY_CD_RE = re.compile(r"(?:^|[\s;&|(`])(?:cd|pushd|popd)(?:\s|$|;)", re.M)
 
 #: A payload that defines its own ``cd`` (function or alias) makes every
@@ -617,13 +618,15 @@ class Line:
 def parse_line(
     lineno: int, raw: str, line: str, paths: dict[str, str],
     trusted_home: str | None, write_home: str | None,
-    track_trusted: bool, cd_redefined: bool,
+    track_trusted: bool, cd_redefined: bool, start_dirs: "list | None" = None,
 ) -> Line:
     """Split one command line into segments with their directories.
 
     ``track_trusted`` resolves ``cd_dir`` (only when trusted scripts are in
     play); a payload that redefines ``cd`` resolves no directory at all.
     ``trusted_home`` and ``write_home`` are what ``~`` means for each.
+    ``start_dirs`` (from :func:`line_states`) is the directory each segment
+    starts in when no ``cd DIR &&`` on the line says otherwise.
     """
     masked, originals = mask_substitutions(line)
     pairs = split_segments_ops(masked)
@@ -631,6 +634,10 @@ def parse_line(
             if track_trusted and not cd_redefined else [None] * len(pairs))
     write_dirs = (chain_dirs(pairs, paths, write_home)
                   if not cd_redefined else [None] * len(pairs))
+    if start_dirs and len(start_dirs) == len(pairs):
+        if track_trusted:
+            dirs = [d or s for d, s in zip(dirs, start_dirs)]
+        write_dirs = [w or s for w, s in zip(write_dirs, start_dirs)]
     segments = [Segment(s, d, w) for (s, _), d, w in zip(pairs, dirs, write_dirs)
                 if s.strip()]
     # Substitutions run too: their bodies are segments of their own, and a
@@ -639,3 +646,189 @@ def parse_line(
         if inner.strip():
             segments.extend(Segment(s) for s in split_segments(inner))
     return Line(lineno, raw, line, masked, originals, segments)
+
+
+# ---------------------------------------------------------------------------
+# Shell state carried from line to line.
+#
+# One rule: what the payload itself makes certain holds for the lines after
+# it. Every payload runs under `set -e` (transport.py), so a `cd DIR` that is
+# a command of its own stops the payload if it fails, and the lines after it
+# run in DIR. A variable assigned once, unconditionally, to a literal path
+# holds that path from then on. A `for` loop over literal words runs its body
+# once per word, so the body is checked once per word. Anything this pass
+# cannot follow -- a heredoc, `eval` or `source`, `set +e`, a `trap`,
+# `${X:=...}`, a subshell over several lines -- turns it off, and the payload is read as
+# before: only site roles expand, only `cd DIR &&` places a command.
+
+#: Most loop words checked; a longer loop is read unexpanded.
+LOOP_MAX = 32
+#: Variables the shell or the loader give a meaning of their own.
+_SHELL_OWNED = frozenset({"PATH", "HOME", "PWD", "OLDPWD", "CDPATH", "IFS",
+                          "SHELL", "ENV", "BASH_ENV", "LD_PRELOAD",
+                          "LD_LIBRARY_PATH", "PYTHONPATH", "PYTHONHOME"})
+_STATE_OFF_RE = re.compile(
+    r"<<|\$\{\w+:?=|(?:^|[\s;&|(])(?:set\s+\+(?:[A-Za-z]*e|o\s+errexit)|trap\s)"
+    r"|(?:^|[;&|(`]|\b(?:do|then|else))\s*(?:eval|source|\.)\s", re.M)
+_NAME_RE = re.compile(r"[A-Za-z_]\w*")
+_PLAIN_RE = re.compile(r"[\w.+,:@%/-]+")
+_OPENERS = frozenset({"if", "while", "until", "case", "select", "{", "function"})
+_CLOSERS = frozenset({"done", "fi", "esac", "}"})
+
+
+@dataclass
+class LineState:
+    """What the payload has made certain at one logical line.
+
+    ``text`` is the line with the payload's own variables expanded;
+    ``loops`` the literal loops it runs in (variable -> words); ``dirs`` the
+    directory each segment of ``split_segments_ops`` runs in, or None.
+    """
+
+    text: str
+    loops: dict = field(default_factory=dict)
+    dirs: list = field(default_factory=list)
+
+
+def _set_once(name: str, script: str) -> bool:
+    """True if ``name`` appears exactly once where a word can start: the one
+    assignment or loop header. ``$name`` and ``${name}`` are uses."""
+    pattern = (r"(?:^|(?<=[\s;&|(`{!\"']))(?<!\$\{)" + re.escape(name)
+               + r"(?!\w)")
+    return len(re.findall(pattern, script, re.M)) == 1
+
+
+def _expand(text: str, known: dict) -> str:
+    """``$NAME`` and ``${NAME}`` for each known name, outside single quotes."""
+    if not known:
+        return text
+    out, i, n, quote = [], 0, len(text), None
+    while i < n:
+        ch = text[i]
+        if ch == "'" and quote != '"':
+            quote = None if quote == "'" else "'"
+        elif ch == '"' and quote != "'":
+            quote = None if quote == '"' else '"'
+        elif ch == "\\" and quote != "'":
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        elif ch == "$" and quote != "'":
+            m = re.match(r"\$(?:\{(\w+)\}|(\w+))", text[i:])
+            name = m and (m.group(1) or m.group(2))
+            if name in known:
+                out.append(known[name])
+                i += m.end()
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _literal_path(value: str, loop_vars) -> bool:
+    """An absolute path with no expansion but enclosing loop words."""
+    bare = re.sub(r"\$(?:\{(\w+)\}|(\w+))",
+                  lambda m: "x" if (m.group(1) or m.group(2)) in loop_vars else "$",
+                  value)
+    return (bare.startswith("/") and bool(_PLAIN_RE.fullmatch(bare))
+            and ".." not in bare.split("/"))
+
+
+def line_states(lines: list, paths: dict, home: str | None,
+                script: str, cd_redefined: bool) -> list[LineState]:
+    """One :class:`LineState` per ``(lineno, raw, line)`` of ``lines``."""
+    if cd_redefined or _STATE_OFF_RE.search(script):
+        return [LineState(line) for _, _, line in lines]
+    known: dict[str, str] = {}
+    roles = {f"HPC_{r.upper()}": v.rstrip("/") for r, v in (paths or {}).items()}
+    stack: list = []          # open blocks: ("for", var, words) or ("other",)
+    cwd: str | None = None
+    broken = False
+    carry = ""                # an operator ending the previous line
+    out = []
+    for _, _, line in lines:
+        text = _expand(line, known)
+        masked, _subs = mask_substitutions(text)
+        pairs = split_segments_ops(masked)
+        if mask_quoted(masked).count("(") != mask_quoted(masked).count(")"):
+            broken = True     # a subshell or case pattern over several lines
+        loops = {e[1]: e[2] for e in stack if e[0] == "for"}
+        # A subshell's assignments end with it; a line with one sets none.
+        settable = not _subs and "(" not in mask_quoted(masked)
+        dirs: list = []
+        k = -1
+        while k + 1 < len(pairs):
+            k += 1
+            seg, op = pairs[k]
+            dirs.append(None if broken else cwd)
+            prev = pairs[k - 1][1] if k else carry
+            tokens = tokenize(seg)
+            while tokens and tokens[0] in ("do", "then", "else", "elif", "!"):
+                tokens = tokens[1:]
+            head = tokens[0] if tokens else ""
+            if broken or not head:
+                continue
+            if head == "for":
+                m = re.fullmatch(r"for\s+(\w+)\s+in\s+(.+?)\s*", " ".join(tokens))
+                words = m.group(2).split() if m else []
+                if (m and words and len(words) <= LOOP_MAX
+                        and SUBST_PLACEHOLDER not in seg
+                        and all(_PLAIN_RE.fullmatch(w) and w not in (".", "..")
+                                and ".." not in w.split("/") for w in words)
+                        and _set_once(m.group(1), script)):
+                    stack.append(("for", m.group(1), tuple(words)))
+                    loops[m.group(1)] = tuple(words)
+                else:
+                    stack.append(("other",))
+                continue
+            if head in _OPENERS or FUNC_DEF_RE.match(head):
+                stack.append(("other",))
+                if ANY_CD_RE.search(seg):
+                    cwd = None
+                continue
+            if head in _CLOSERS:
+                if not stack:
+                    broken = True
+                else:
+                    stack.pop()
+                continue
+            alone = prev in ("", ";") and op in ("", ";")
+            if head in ("cd", "pushd", "popd") or CD_WORD_RE.match(seg):
+                target = cd_target(" ".join(tokens), paths, home)
+                cwd = target if (alone and not stack and target) else None
+                continue
+            if ANY_CD_RE.search(seg):
+                cwd = None
+            name_value = tokens[1:] if head == "export" else tokens
+            if (len(name_value) == 1 and "=" in name_value[0] and settable
+                    and prev in ("", ";") and op not in ("|", "&")
+                    and all(e[0] == "for" for e in stack)):
+                name, value = name_value[0].split("=", 1)
+                value = _expand(value, roles)
+                if (_NAME_RE.fullmatch(name) and name not in _SHELL_OWNED
+                        and not name.startswith("HPC_") and name not in loops
+                        and _literal_path(value, loops)
+                        and _set_once(name, script)):
+                    known[name] = value
+                    # The rest of the line reads the new value. With no
+                    # substitution on the line, masked text is the text.
+                    cut = sum(len(a) + len(b) for a, b in pairs[:k + 1])
+                    text = text[:cut] + _expand(text[cut:], known)
+                    pairs = pairs[:k + 1] + split_segments_ops(text[cut:])
+        carry = next((op for seg, op in reversed(pairs) if seg.strip()), "")
+        out.append(LineState(text, {} if broken else loops, dirs))
+    return out
+
+
+def loop_variants(state: LineState) -> list[str]:
+    """The line once per combination of the loop words it uses, or as is."""
+    used = [v for v in state.loops
+            if re.search(r"\$(?:\{" + v + r"\}|" + v + r"(?!\w))", state.text)]
+    if not used:
+        return [state.text]
+    combos = [()]
+    for v in used:
+        combos = [c + (w,) for c in combos for w in state.loops[v]]
+        if len(combos) > LOOP_MAX:
+            return [state.text]
+    return [_expand(state.text, dict(zip(used, combo))) for combo in combos]

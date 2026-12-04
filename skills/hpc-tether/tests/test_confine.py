@@ -37,7 +37,12 @@ class TestResolution(unittest.TestCase):
         self.assertEqual(worst("mkdir /proj/u2/x"), guard.FORBIDDEN)
 
     def test_unknown_variable_is_forbidden(self):
-        self.assertEqual(worst("D=/proj/u/x\nmkdir $D/y"), guard.FORBIDDEN)
+        # A variable the payload can't be followed into stays unplaced; one
+        # assigned once to a literal path is expanded (shell.line_states).
+        self.assertEqual(worst("D=$(pwd)/x\nmkdir $D/y"), guard.FORBIDDEN)
+        self.assertEqual(worst("mkdir $D/y"), guard.FORBIDDEN)
+        self.assertEqual(worst("D=/proj/u/x\nmkdir $D/y"), guard.WRITE)
+        self.assertEqual(worst("D=/proj/other\nmkdir $D/y"), guard.FORBIDDEN)
 
     def test_glob_inside_root(self):
         self.assertEqual(worst("gzip -k $HPC_SCRATCH/out/*.txt"), guard.WRITE)
@@ -55,8 +60,13 @@ class TestWorkingDirectory(unittest.TestCase):
         self.assertEqual(worst("touch marker", roots=ROOTS + [HOME]), guard.WRITE)
 
     def test_cd_elsewhere_makes_relative_unknown(self):
-        self.assertEqual(worst("cd $HPC_SCRATCH\ntouch marker"), guard.FORBIDDEN)
-        self.assertEqual(worst("cd $HPC_SCRATCH; touch marker"), guard.FORBIDDEN)
+        # A `cd` that may not have run leaves the directory unknown. One of
+        # its own stops the payload if it fails (set -e), so it holds.
+        self.assertEqual(worst("cd $HPC_SCRATCH || true\ntouch marker"), guard.FORBIDDEN)
+        self.assertEqual(worst("cd $HPC_SCRATCH && ls; touch marker"), guard.FORBIDDEN)
+        self.assertEqual(worst("cd $SOMEWHERE\ntouch marker"), guard.FORBIDDEN)
+        self.assertEqual(worst("cd $HPC_SCRATCH\ntouch marker"), guard.WRITE)
+        self.assertEqual(worst("cd $HPC_SCRATCH; touch marker"), guard.WRITE)
 
     def test_cd_holds_along_an_and_chain(self):
         self.assertEqual(worst("cd $HPC_SCRATCH/r && git log -1 && git pull"), guard.WRITE)

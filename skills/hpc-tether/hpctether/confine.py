@@ -212,9 +212,9 @@ def _location_refusal(cmd: str, tokens: list[str], ctx: Context) -> str | None:
     if cwd:
         if ctx.cwd is None:
             return (f"{cmd} writes into the working directory, which this scan "
-                    "can't place. Put `cd <absolute or $HPC_ROLE path> &&` "
-                    "directly before it on the same line, or give it an "
-                    "explicit absolute output path")
+                    "can't place. Put `cd <absolute or $HPC_ROLE path>` on a "
+                    "line of its own before it, or `cd <path> &&` directly "
+                    "before it, or give it an explicit absolute output path")
         why = check_path(ctx.cwd, ctx, f"{cmd} writes into {ctx.cwd!r}")
         if why:
             return why
@@ -236,14 +236,16 @@ def check_path(arg: str, ctx: Context, what: str) -> str | None:
     if resolved is None:
         bare = arg.strip("\"'")
         if "$" in bare or "`" in bare or bare.startswith("~"):
-            cause = ("uses a shell variable or ~ this scan can't expand (only "
-                     "site roles like $HPC_SCRATCH are expanded)")
+            cause = ("uses a shell variable or ~ this scan can't expand (it "
+                     "expands site roles like $HPC_SCRATCH, and a variable the "
+                     "payload sets once, unconditionally, to a literal path or "
+                     "a loop over literal words)")
         elif ".." in bare.split("/"):
             cause = "uses '..' in a way this scan can't confirm stays inside a root"
         else:
             cause = ("is relative, and the directory it's relative to isn't "
-                     "known (only `cd <dir> &&` directly before it on the same "
-                     "line, or a payload with no cd at all, is tracked)")
+                     "known (tracked: a `cd <dir>` on a line of its own, `cd "
+                     "<dir> &&` directly before it, or a payload with no cd)")
         return (f"{what}: the path {cause}, so the guard can't confirm it is "
                 f"inside a write root ({root_list}). It may well be: rewrite it "
                 "as a literal absolute path or a $HPC_ROLE path and retry. Do "

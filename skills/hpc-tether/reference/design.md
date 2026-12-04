@@ -148,6 +148,13 @@ deletes the special cases it covers. The rules so far:
 
 - Text inside quotes is never shell syntax: a `>` in a format string, a
   regex or an awk condition is not a redirect.
+- What the payload makes certain holds for the lines after it. Every payload
+  runs under `set -e`, so a `cd DIR` on a line of its own stops it if it
+  fails, and the lines after it run in DIR; a variable assigned once,
+  unconditionally, to a literal path holds that path; a `for` loop over
+  literal words is checked once per word. A heredoc, `eval`, `source`,
+  `set +e` or a `trap` turns this off. `cd DIR && a; b` still places only
+  `a`: a `cd` that fails inside `&&` does not stop the payload.
 
 ## How the guard is built
 
@@ -155,8 +162,9 @@ Three parts, so the list of gotchas can grow without touching the parsing:
 
 - `hpctether/shell.py` parses a payload into commands: logical lines,
   segments split at shell separators outside quotes, substitution bodies,
-  tokens, wrappers and keywords stepped over, and the directory a
-  `cd DIR &&` puts the next command in. It decides nothing.
+  tokens, wrappers and keywords stepped over, the directory a
+  `cd DIR &&` puts the next command in, and the state a payload makes
+  certain for the lines after it. It decides nothing.
 - `hpctether/rules.py` is the gotcha list: small rules tried in order, the
   first to claim a command deciding it, each with the incident or review
   that put it there. `hpctether/commands.py` holds the tables they look up.

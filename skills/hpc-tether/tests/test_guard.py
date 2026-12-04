@@ -346,7 +346,7 @@ class TestSegments(unittest.TestCase):
 
     def test_mv_unexpanded_variable_says_so(self):
         msg = self._mv_message(
-            f"D={WRITABLE}/models\nmv $D/a.nc $D/b.nc"
+            f"D=$(echo {WRITABLE}/models)\nmv $D/a.nc $D/b.nc"
         )
         self.assertIn("'$D/a.nc'", msg)
         self.assertIn("literal absolute path", msg)
@@ -354,7 +354,7 @@ class TestSegments(unittest.TestCase):
         self.assertNotIn("outside the site's writable roots", msg)
 
     def test_mv_relative_path_says_so(self):
-        msg = self._mv_message(f"cd {WRITABLE}/models\nmv a.nc b.nc")
+        msg = self._mv_message(f"cd {WRITABLE}/models || true\nmv a.nc b.nc")
         self.assertIn("is relative", msg)
         self.assertNotIn("outside the write roots", msg)
 
@@ -775,3 +775,66 @@ class TestGitReadSubcommands(unittest.TestCase):
                 report = guard.classify(script, roots=ROOTS, scratch=SCRATCH, paths=PATHS)
                 self.assertEqual(report.worst(), guard.WRITE)
                 self.assertTrue(report.violations[0].token)
+
+
+class TestShellStateCarried(unittest.TestCase):
+    """What the payload makes certain holds for the lines after it: a `cd`
+    of its own (set -e stops the payload if it fails), a variable assigned
+    once to a literal path, and a loop over literal words, checked once per
+    word. Payloads from real sessions, then what must stay refused."""
+
+    BASE = f"{WRITABLE}/baselines/reg0"
+
+    def test_loop_variable_inside_a_root(self):
+        self.assertEqual(worst(
+            f"BASE={self.BASE}\n"
+            "for c in reg0_aqua_fv reg0_mixed_fv; do D=$BASE/$c; "
+            "mkdir -p $D/restart $D/case; done"), guard.WRITE)
+
+    def test_multi_line_loop(self):
+        self.assertEqual(worst(
+            f"BASE={self.BASE}\nfor c in a b\ndo\n  mkdir -p $BASE/$c/rest\ndone"),
+            guard.WRITE)
+
+    def test_role_in_a_value(self):
+        self.assertEqual(worst("A=$HPC_SCRATCH/thresholds\nmkdir -p $A/analysis/flux"),
+                         guard.WRITE)
+
+    def test_cd_through_a_variable(self):
+        self.assertIsNone(worst(
+            f"X={WRITABLE}/models/rt\ncd $X\ngit show --stat HEAD | head -20\n"
+            "git ls-tree --name-only HEAD src/"))
+
+    def test_every_word_is_checked(self):
+        self.assertEqual(worst(f"for d in {WRITABLE}/a /etc; do mkdir $d/x; done"),
+                         guard.FORBIDDEN)
+        protected = f"{WRITABLE}/models/cesm"
+        report = guard.classify(
+            f"B={WRITABLE}/models\nfor m in other cesm; do mkdir $B/$m/x; done",
+            roots=ROOTS, scratch=SCRATCH, paths=PATHS, protected=[protected])
+        self.assertEqual(report.worst(), guard.FORBIDDEN)
+        self.assertTrue(any(protected in v.message for v in report.violations))
+
+    def test_what_is_not_certain_stays_unplaced(self):
+        ok = f"{WRITABLE}/a"
+        for script in (
+            f"mkdir $D/x\nD={ok}",                              # used before it is set
+            f"D={ok}\nD=/etc\nmkdir $D/x",                      # set twice
+            f"[ -d /x ] && D={ok}\nmkdir $D/x",                 # conditional
+            f"if true; then D={ok}; fi\nmkdir $D/x",            # in a branch
+            f"(D={ok})\nmkdir $D/x",                            # in a subshell
+            f"echo | D={ok}\nmkdir $D/x",                       # in a pipeline
+            f"D=$(echo {ok})\nmkdir $D/x",                      # computed
+            f"D={WRITABLE}/../x\nmkdir $D/y",                   # climbs out
+            f"D={ok}\ncat <<EOF\nx\nEOF\nmkdir $D/x",           # heredoc: state off
+            f"D={ok}\neval true\nmkdir $D/x",                   # eval: state off
+            f"for c in a/../../x b; do mkdir {ok}/$c; done",    # word climbs out
+            f"for c in $(ls); do mkdir {ok}/$c; done",          # words computed
+            f"for c in a*; do mkdir {ok}/$c; done",             # glob
+            f"cd {ok} && ls\ntouch marker",                     # cd may not have run
+        ):
+            with self.subTest(script=script):
+                self.assertEqual(worst(script), guard.FORBIDDEN)
+
+    def test_shell_owned_names_are_not_tracked(self):
+        self.assertEqual(worst(f"HOME={WRITABLE}\nmkdir $HOME/x"), guard.FORBIDDEN)

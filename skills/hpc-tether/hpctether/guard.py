@@ -260,6 +260,45 @@ def _waive_inside(report: "Report", inside: "Report") -> "Report":
     return dataclasses.replace(report, violations=out)
 
 
+def _classify_line(collected, lineno, raw, text, state, paths, home,
+                   tilde, trust_index, cd_redefined, base_ctx, start_dir,
+                   alias_pairs, canon_roots) -> list:
+    """The violations of one line, or of one loop variant of it."""
+    parsed = shell.parse_line(
+        lineno, raw, text, paths or {}, trusted_home=home, write_home=tilde,
+        track_trusted=bool(trust_index), cd_redefined=cd_redefined,
+        start_dirs=state.dirs)
+    n_before = len(collected)
+    out: list = []
+    for seg in parsed.segments:
+        role = _role_assigned(seg.text)
+        if role:
+            out.append(Violation(
+                FORBIDDEN, lineno, raw.rstrip(), _role_message(role, "setting")))
+            continue
+        ctx = dataclasses.replace(base_ctx, cwd=seg.write_dir or start_dir)
+        found = _check_segment(seg.text.strip(), lineno, raw.rstrip(), ctx,
+                               trust_index, collected, seg.cd_dir)
+        # Code the guard can't read is placed by where it runs: the
+        # directory a `cd DIR &&` on its line moved to.
+        found = [
+            dataclasses.replace(v, in_roots=bool(
+                seg.write_dir and confine.confined(
+                    confine.canonical(posixpath.normpath(seg.write_dir), alias_pairs),
+                    canon_roots)))
+            if v.kind in (INTERPRETER, UNKNOWN) and v.in_roots is None else v
+            for v in found]
+        out.extend(found)
+    # A trusted use found on the masked line records its real arguments.
+    if parsed.originals:
+        for k in range(n_before, len(collected)):
+            use = collected[k]
+            if _SUBST_PLACEHOLDER in use.args:
+                collected[k] = dataclasses.replace(
+                    use, args=_unmask(use.args, parsed.originals))
+    return out
+
+
 def _classify(script, roots, scratch, trust, paths, aliases, script_roots,
               repos, protected) -> "Report":
     trust_index = trust if trust else None
@@ -301,7 +340,11 @@ def _classify(script, roots, scratch, trust, paths, aliases, script_roots,
             "Drop the assignment; the only PATH change allowed alongside a "
             'trusted script is export PATH="$HPC_PYTHON_BIN:$PATH"')
     collected: list = []
-    for lineno, raw, line in shell.command_lines(script):
+    lines = list(shell.command_lines(script))
+    # `~` in a tracked `cd` must mean the same for trusted paths and writes.
+    states = shell.line_states(lines, paths or {}, tilde if (home == tilde or not trust_index) else None,
+                               script, cd_redefined)
+    for (lineno, raw, line), state in zip(lines, states):
         # A payload that reassigns a site role rewrites what every role-spelled
         # script path means, AFTER this scan has resolved it: `HPC_REPO=/tmp/x`
         # leaves `$HPC_REPO/my-script.py` resolving under a script root here while
@@ -316,35 +359,17 @@ def _classify(script, roots, scratch, trust, paths, aliases, script_roots,
                 _role_message(role_assign.group(1), "reassigning")))
             continue
 
-        parsed = shell.parse_line(
-            lineno, raw, line, paths or {}, trusted_home=home, write_home=tilde,
-            track_trusted=bool(trust_index), cd_redefined=cd_redefined)
-        n_before = len(collected)
-        for seg in parsed.segments:
-            role = _role_assigned(seg.text)
-            if role:
-                report.violations.append(Violation(
-                    FORBIDDEN, lineno, raw.rstrip(), _role_message(role, "setting")))
-                continue
-            ctx = dataclasses.replace(base_ctx, cwd=seg.write_dir or start_dir)
-            found = _check_segment(seg.text.strip(), lineno, raw.rstrip(), ctx,
-                                   trust_index, collected, seg.cd_dir)
-            # Code the guard can't read is placed by where it runs: the
-            # directory a `cd DIR &&` on its line moved to.
-            report.violations.extend(
-                dataclasses.replace(v, in_roots=bool(
-                    seg.write_dir and confine.confined(
-                        confine.canonical(posixpath.normpath(seg.write_dir), alias_pairs),
-                        canon_roots)))
-                if v.kind in (INTERPRETER, UNKNOWN) and v.in_roots is None else v
-                for v in found)
-        # A trusted use found on the masked line records its real arguments.
-        if parsed.originals:
-            for k in range(n_before, len(collected)):
-                use = collected[k]
-                if _SUBST_PLACEHOLDER in use.args:
-                    collected[k] = dataclasses.replace(
-                        use, args=_unmask(use.args, parsed.originals))
+        # A loop over literal words is checked once per word; what several
+        # words share is reported once.
+        merged: list = []
+        for text in shell.loop_variants(state):
+            found = _classify_line(collected, lineno, raw, text, state, paths,
+                                   home, tilde, trust_index, cd_redefined,
+                                   base_ctx, start_dir, alias_pairs, canon_roots)
+            for i, v in enumerate(found):
+                if merged.count(v) < found[:i + 1].count(v):
+                    merged.append(v)
+        report.violations.extend(merged)
 
     # A payload that will not be sent authorized nothing. Reporting uses for a
     # refused script is the same authorized-here/verified-there split this walk
