@@ -31,10 +31,48 @@ from hpctether.commands import (
     WRAPPER_VALUE_FLAGS,
 )
 
-#: A function definition header: `f()` or `f(){` with no space before the
-#: brace, which shlex glues into a single token. The body is real code on the
-#: same segment, so the header is a prefix to step over like any keyword.
-FUNC_DEF_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\(\)\{?$")
+#: A function name in a header, with `()` or `(){` glued on or not. Bash takes
+#: almost any word as a name after `function`; reading one wider than the
+#: shell would is safe, since a header only ever adds a body to classify.
+_FUNC_WORD_RE = re.compile(r"^([^\s()=$`'\"<>|&;{}\\]+)(\((\))?(\{)?)?$")
+
+
+def function_header(tokens: list[str], i: int = 0) -> "tuple[str, int] | None":
+    """``(name, end)`` when ``tokens[i:]`` opens a function definition, or None.
+
+    Every spelling bash accepts: ``f()``, ``f(){``, ``f ()``, ``f ( )``,
+    ``f( )``, ``function f``, ``function f()``, each with or without the
+    ``{`` that follows. ``end`` indexes the first token of the body. This is
+    the one place headers are recognized: :func:`strip_wrappers` steps over
+    exactly these, and :func:`defined_functions` collects exactly their
+    names, so a name the guard treats as a call to a payload function is
+    always one whose body it classified.
+    """
+    j = i
+    keyword = j < len(tokens) and tokens[j] == "function"
+    if keyword:
+        j += 1
+    m = _FUNC_WORD_RE.match(tokens[j]) if j < len(tokens) else None
+    if not m:
+        return None
+    name, parens, closed, brace = m.groups()
+    j += 1
+    if parens and not closed:
+        # `f( )`: the `)` is its own word.
+        if j < len(tokens) and tokens[j] == ")":
+            j += 1
+        else:
+            return None
+    elif not parens:
+        if j < len(tokens) and tokens[j] == "()":
+            j += 1
+        elif j + 1 < len(tokens) and tokens[j] == "(" and tokens[j + 1] == ")":
+            j += 2
+        elif not keyword:
+            return None
+    if not brace and j < len(tokens) and tokens[j] == "{":
+        j += 1
+    return name, j
 
 #: Shell keywords that introduce a command without being one. Splitting
 #: `if true; then rm -rf /x; fi` on `;` leaves a segment that STARTS with
@@ -233,11 +271,14 @@ def cd_dirs(
             # A later stage of the pipeline that follows the cd. `|&` splits
             # as `|` then an empty segment ending in `&`, so it never gets here.
             out[k] = out[k - 1]
+        if out[k] is not None and _segment_command(pairs[k][0])[0]:
+            out[k] = None   # a function body runs where it is called from
     return out
 
 
 def chain_dirs(
     pairs: list[tuple[str, str]], paths: dict[str, str], home: str | None = None,
+    movers: frozenset = frozenset(),
 ) -> list[str | None]:
     """For each segment, the directory it runs in, for write confinement.
 
@@ -248,18 +289,35 @@ def chain_dirs(
     ``;``, ``||`` or a background ``&`` ends it: past one of those the ``cd``
     may not have run. The ``cd`` itself must run unconditionally in this
     shell, exactly as in ``cd_dirs``.
+
+    A function defined on the chain runs where it is called from, so its
+    header and body get no directory. A call to one of ``movers`` (payload
+    functions whose body may change directory, see :func:`line_states`)
+    runs in the chain's directory but ends it: a function runs in the
+    caller's shell, and its ``cd`` moves the caller.
     """
     out: list[str | None] = [None] * len(pairs)
     cur: str | None = None
     for k, (seg, op) in enumerate(pairs):
+        defines, called = _segment_command(seg)
+        if defines:
+            cur = None
         out[k] = cur
         prev_op = pairs[k - 1][1] if k else ""
         target = cd_target(seg.strip(), paths, home)
         if target is not None and prev_op in ("", ";", "&&"):
             cur = target if op == "&&" else None
-        elif CD_WORD_RE.match(seg) or op not in ("&&", "|"):
+        elif (CD_WORD_RE.match(seg) or op not in ("&&", "|")
+              or called in movers):
             cur = None
     return out
+
+
+def _segment_command(seg: str) -> "tuple[str | None, str]":
+    """The function ``seg`` opens, if any, and the command it runs."""
+    found: set = set()
+    command = strip_wrappers(tokenize(seg), headers=found)
+    return (min(found) if found else None), (command[0] if command else "")
 
 
 CD_WORD_RE = re.compile(r"\s*\(?\s*(?:cd|pushd|popd)(?:\s|$)")
@@ -413,7 +471,10 @@ def tokenize(segment: str) -> list[str]:
     except ValueError:
         tokens = segment.split()
     raw = segment.rstrip()
-    if tokens and raw.endswith(")") and tokens[-1].endswith(")"):
+    # The `)` of a function header's `()` closes nothing: `f()`, `f ( )`.
+    header_parens = tokens and (tokens[-1].endswith("()") or (
+        tokens[-1] == ")" and len(tokens) > 1 and tokens[-2].endswith("(")))
+    if tokens and not header_parens and raw.endswith(")") and tokens[-1].endswith(")"):
         last = tokens[-1]
         closing = min(len(raw) - len(raw.rstrip(")")), len(last) - len(last.rstrip(")")))
         if last[:-closing]:
@@ -423,7 +484,7 @@ def tokenize(segment: str) -> list[str]:
     return tokens
 
 
-def strip_wrappers(tokens: list[str]) -> list[str]:
+def strip_wrappers(tokens: list[str], headers: "set | None" = None) -> list[str]:
     """Drop leading keywords, env assignments and wrappers to find the real verb.
 
     Everything skipped here is a *prefix* -- it does not itself act, it
@@ -439,11 +500,15 @@ def strip_wrappers(tokens: list[str]) -> list[str]:
     ``command -- rm -rf /x``    ``--``            end-of-options skipped
     ``env -i rm -rf /x``        ``-i``            wrapper flag skipped
     ``xargs -n 1 rm /x``        ``1``             flag *and its value* skipped
+    ``f () { rm -rf /x; }``     ``f``             header skipped
     ==========================  ================  ==============================
 
     Wrapper flags are skipped along with their arguments; the previous code
     handled the ``FOO=bar`` assignment form but not the flag form, which is why
     ``env FOO=1 rm`` was caught and ``env -i rm`` was not.
+
+    ``headers``, when given, collects the name of each function header
+    stepped over (see :func:`defined_functions`).
     """
     tokens = list(tokens)
     i = 0
@@ -470,13 +535,17 @@ def strip_wrappers(tokens: list[str]) -> list[str]:
                 and not tok.startswith("-")):
             i += 1
             continue
+        # A function header, in any spelling (`f() {`, `f () {`,
+        # `function f {`). The body follows on the same segment and must
+        # still be classified: stopping on the name read it as a call.
+        header = function_header(tokens, i)
+        if header:
+            if headers is not None:
+                headers.add(header[0])
+            i = header[1]
+            continue
         # `then rm ...`, `do rm ...` -- a keyword introduces, it does not act.
         if tok in SHELL_KEYWORDS:
-            i += 1
-            continue
-        # A function header: `f()`, or `f(){` when no space precedes the brace.
-        # The body follows on the same segment and must still be classified.
-        if FUNC_DEF_RE.match(tok):
             i += 1
             continue
         # `--` ends option parsing; the verb is whatever follows.
@@ -619,6 +688,7 @@ def parse_line(
     lineno: int, raw: str, line: str, paths: dict[str, str],
     trusted_home: str | None, write_home: str | None,
     track_trusted: bool, cd_redefined: bool, start_dirs: "list | None" = None,
+    movers: frozenset = frozenset(),
 ) -> Line:
     """Split one command line into segments with their directories.
 
@@ -626,13 +696,14 @@ def parse_line(
     play); a payload that redefines ``cd`` resolves no directory at all.
     ``trusted_home`` and ``write_home`` are what ``~`` means for each.
     ``start_dirs`` (from :func:`line_states`) is the directory each segment
-    starts in when no ``cd DIR &&`` on the line says otherwise.
+    starts in when no ``cd DIR &&`` on the line says otherwise. ``movers``
+    are the payload functions a call to which may change directory.
     """
     masked, originals = mask_substitutions(line)
     pairs = split_segments_ops(masked)
     dirs = (cd_dirs(pairs, paths, trusted_home)
             if track_trusted and not cd_redefined else [None] * len(pairs))
-    write_dirs = (chain_dirs(pairs, paths, write_home)
+    write_dirs = (chain_dirs(pairs, paths, write_home, movers)
                   if not cd_redefined else [None] * len(pairs))
     if start_dirs and len(start_dirs) == len(pairs):
         if track_trusted:
@@ -673,6 +744,7 @@ _STATE_OFF_RE = re.compile(
 _NAME_RE = re.compile(r"[A-Za-z_]\w*")
 _PLAIN_RE = re.compile(r"[\w.+,:@%/-]+")
 _OPENERS = frozenset({"if", "while", "until", "case", "select", "{", "function"})
+_BODY_OPENERS = _OPENERS | {"for", "("}
 _CLOSERS = frozenset({"done", "fi", "esac", "}"})
 
 
@@ -683,11 +755,15 @@ class LineState:
     ``text`` is the line with the payload's own variables expanded;
     ``loops`` the literal loops it runs in (variable -> words); ``dirs`` the
     directory each segment of ``split_segments_ops`` runs in, or None.
+    ``movers`` are the payload functions a call to which may change
+    directory, as of the end of the line; None when the pass is off, and
+    then every payload function may.
     """
 
     text: str
     loops: dict = field(default_factory=dict)
     dirs: list = field(default_factory=list)
+    movers: "frozenset | None" = None
 
 
 def _set_once(name: str, script: str) -> bool:
@@ -735,13 +811,26 @@ def _literal_path(value: str, loop_vars) -> bool:
 
 
 def line_states(lines: list, paths: dict, home: str | None,
-                script: str, cd_redefined: bool) -> list[LineState]:
-    """One :class:`LineState` per ``(lineno, raw, line)`` of ``lines``."""
+                script: str, cd_redefined: bool,
+                functions: frozenset = frozenset()) -> list[LineState]:
+    """One :class:`LineState` per ``(lineno, raw, line)`` of ``lines``.
+
+    A function runs in the caller's shell, so a ``cd`` in its body moves the
+    caller. A payload function counts as staying put only once its whole
+    definition has been read with no ``cd``, ``pushd`` or ``popd`` and no
+    call to a payload function that is not itself known to stay put. A call
+    to any other (``functions``, from :func:`defined_functions`) leaves the
+    directory unknown.
+    """
     if cd_redefined or _STATE_OFF_RE.search(script):
         return [LineState(line) for _, _, line in lines]
     known: dict[str, str] = {}
     roles = {f"HPC_{r.upper()}": v.rstrip("/") for r, v in (paths or {}).items()}
-    stack: list = []          # open blocks: ("for", var, words) or ("other",)
+    # Open blocks: ("for", var, words), ("func", name) or ("other",).
+    stack: list = []
+    stays: set = set()        # functions read whole that never change directory
+    moving: set = set()       # open definitions whose body may change it
+    pending: str | None = None  # `f()` or `function f` whose body opens next
     cwd: str | None = None
     broken = False
     carry = ""                # an operator ending the previous line
@@ -760,7 +849,8 @@ def line_states(lines: list, paths: dict, home: str | None,
         while k + 1 < len(pairs):
             k += 1
             seg, op = pairs[k]
-            dirs.append(None if broken or ("func",) in stack else cwd)
+            in_func = any(e[0] == "func" for e in stack)
+            dirs.append(None if broken or in_func else cwd)
             prev = pairs[k - 1][1] if k else carry
             tokens = tokenize(seg)
             while tokens and tokens[0] in ("do", "then", "else", "elif", "!"):
@@ -768,6 +858,11 @@ def line_states(lines: list, paths: dict, home: str | None,
             head = tokens[0] if tokens else ""
             if broken or not head:
                 continue
+            called = (strip_wrappers(tokens) or [""])[0]
+            calls_mover = called in functions and called not in stays
+            moves = bool(ANY_CD_RE.search(seg)) or calls_mover
+            if moves:
+                moving.update(e[1] for e in stack if e[0] == "func" and e[1])
             if head == "for":
                 m = re.fullmatch(r"for\s+(\w+)\s+in\s+(.+?)\s*", " ".join(tokens))
                 words = m.group(2).split() if m else []
@@ -781,27 +876,50 @@ def line_states(lines: list, paths: dict, home: str | None,
                 else:
                     stack.append(("other",))
                 continue
-            if head in _OPENERS or FUNC_DEF_RE.match(head):
+            header = function_header(tokens)
+            if header and header[1] == len(tokens) and not tokens[-1].endswith("{"):
+                # `f()` alone: the body is the block that opens next.
+                pending = header[0]
+                stays.discard(pending)
+                dirs[-1] = None
+                continue
+            if header or head in _OPENERS:
                 # A function body runs wherever it is called from.
-                func = head == "function" or bool(FUNC_DEF_RE.match(head))
-                stack.append(("func",) if func else ("other",))
-                if func:
+                if header:
+                    frame = ("func", header[0])
+                elif pending:
+                    frame = ("func", pending)
+                else:
+                    frame = ("func", None) if head == "function" else ("other",)
+                pending = None
+                if frame[0] == "func":
                     dirs[-1] = None
+                    stays.discard(frame[1])
+                    moving.discard(frame[1])
+                    if moves:
+                        moving.add(frame[1])
+                stack.append(frame)
+                # `f() { if ...`: the block the body opens closes first.
+                if header and header[1] < len(tokens) and tokens[header[1]] in _BODY_OPENERS:
+                    stack.append(("other",))
                 if ANY_CD_RE.search(seg):
                     cwd = None
                 continue
+            pending = None
             if head in _CLOSERS:
                 if not stack:
                     broken = True
                 else:
-                    stack.pop()
+                    done = stack.pop()
+                    if done[0] == "func" and done[1] and done[1] not in moving:
+                        stays.add(done[1])
                 continue
             alone = prev in ("", ";") and op in ("", ";")
             if head in ("cd", "pushd", "popd") or CD_WORD_RE.match(seg):
                 target = cd_target(" ".join(tokens), paths, home)
                 cwd = target if (alone and not stack and target) else None
                 continue
-            if ANY_CD_RE.search(seg):
+            if ANY_CD_RE.search(seg) or (calls_mover and not in_func):
                 cwd = None
             name_value = tokens[1:] if head == "export" else tokens
             if (len(name_value) == 1 and "=" in name_value[0] and settable
@@ -820,20 +938,23 @@ def line_states(lines: list, paths: dict, home: str | None,
                     text = text[:cut] + _expand(text[cut:], known)
                     pairs = pairs[:k + 1] + split_segments_ops(text[cut:])
         carry = next((op for seg, op in reversed(pairs) if seg.strip()), "")
-        out.append(LineState(text, {} if broken else loops, dirs))
+        out.append(LineState(text, {} if broken else loops, dirs,
+                             None if broken else frozenset(functions - stays)))
     return out
-
-
-#: `name()` or `function name`, where a command can start.
-_FUNC_NAME_RE = re.compile(
-    r"(?:^|[\s;&|({])(?:function\s+([A-Za-z_][\w-]*)|([A-Za-z_][\w-]*)\s*\(\s*\))",
-    re.M)
 
 
 def defined_functions(script: str) -> frozenset:
     """The names the payload defines as functions. Every definition's body
-    is classified where it is written, so a call to one adds nothing."""
-    return frozenset(a or b for a, b in _FUNC_NAME_RE.findall(mask_quoted(script)))
+    is classified where it is written, so a call to one adds nothing.
+
+    A name counts only where :func:`strip_wrappers` stepped over its header,
+    so the name is never also read as a command whose body went unchecked.
+    """
+    names: set = set()
+    for _, _, line in command_lines(script):
+        for seg in split_segments(mask_substitutions(line)[0]):
+            strip_wrappers(tokenize(seg), headers=names)
+    return frozenset(names)
 
 
 def loop_variants(state: LineState) -> list[str]:

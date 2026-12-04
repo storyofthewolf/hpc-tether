@@ -157,7 +157,11 @@ deletes the special cases it covers. The rules so far:
   `a`: a `cd` that fails inside `&&` does not stop the payload.
 - A call to a function the payload defines is judged by the function's
   body, which is classified where it is written; the body's relative paths
-  are placed by where it is called from, so they count as unknown.
+  are placed by where it is called from, so they count as unknown. A
+  function runs in the caller's shell, so a call to one whose body may
+  `cd` leaves the caller's directory unknown. Every header spelling bash
+  accepts is one header (`shell.function_header`): the names counted as
+  defined are exactly the headers stepped over.
 
 ## How the guard is built
 

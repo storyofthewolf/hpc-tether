@@ -267,7 +267,8 @@ def _classify_line(collected, lineno, raw, text, state, paths, home,
     parsed = shell.parse_line(
         lineno, raw, text, paths or {}, trusted_home=home, write_home=tilde,
         track_trusted=bool(trust_index), cd_redefined=cd_redefined,
-        start_dirs=state.dirs)
+        start_dirs=state.dirs,
+        movers=base_ctx.functions if state.movers is None else state.movers)
     n_before = len(collected)
     out: list = []
     for seg in parsed.segments:
@@ -344,7 +345,7 @@ def _classify(script, roots, scratch, trust, paths, aliases, script_roots,
     lines = list(shell.command_lines(script))
     # `~` in a tracked `cd` must mean the same for trusted paths and writes.
     states = shell.line_states(lines, paths or {}, tilde if (home == tilde or not trust_index) else None,
-                               script, cd_redefined)
+                               script, cd_redefined, base_ctx.functions)
     for (lineno, raw, line), state in zip(lines, states):
         # A payload that reassigns a site role rewrites what every role-spelled
         # script path means, AFTER this scan has resolved it: `HPC_REPO=/tmp/x`

@@ -877,3 +877,59 @@ class TestXargsHint(unittest.TestCase):
         self.assertIsNone(worst(
             f"for d in $(find {SCRATCH}/a -mindepth 1 -maxdepth 1 -type d); do "
             'find "$d" -maxdepth 3; done | wc -l'))
+
+    def test_every_header_spelling_is_stepped_over(self):
+        """`function g {` and `f () {` stopped on the name, which then
+        counted as a call to the payload's own function: the body, `rm`
+        and all, went unclassified and past the transport's deletion check."""
+        openers = ("f() {", "f(){", "f () {", "f ( ) {", "f( ) {", "function g {",
+                   "function g() {", "function g () {",
+                   "f()\n{", "f ()\n{", "function g\n{")
+        for opener in openers:
+            for script in (f"{opener} rm -rf /x; }}", f"{opener}\n  rm -rf /x\n}}"):
+                with self.subTest(script=script):
+                    self.assertEqual(worst(script), guard.FORBIDDEN)
+                    self.assertIsNotNone(guard.contains_deletion(script))
+
+    def test_defined_names_are_the_headers_stepped_over(self):
+        self.assertEqual(shell.defined_functions(
+            "f () { ls; }\nfunction g { ls; }\nh()\n{\n ls\n}\necho 'k() {'"),
+            frozenset({"f", "g", "h"}))
+        # Not headers: an escaped paren is an argument.
+        self.assertEqual(worst("rm \\("), guard.FORBIDDEN)
+        self.assertIsNone(worst("test \\( -d x \\)"))
+
+
+class TestFunctionsMoveTheCaller(unittest.TestCase):
+    """A function runs in the caller's shell: a `cd` in its body moves the
+    caller. A relative write after a call to one lands where the function
+    left it, not where the payload's last `cd` pointed."""
+
+    def test_a_call_that_may_move_unplaces_what_follows(self):
+        for script in (
+            f"set -e\nf() {{ cd /etc; }}\ncd {SCRATCH}\nf\ntouch rel",
+            f'set -e\nf() {{ cd "$1"; }}\ncd {SCRATCH}\nf /etc\ntouch rel',
+            f"f() {{ cd /etc; }}\ncd {SCRATCH} && f && touch rel",
+            f"set -e\nf()\n{{\n  cd /etc\n}}\ncd {SCRATCH}\nf\ntouch rel",
+            f"set -e\nf() {{ if true; then cd /etc; fi; }}\ncd {SCRATCH}\nf\ntouch rel",
+            f"set -e\ng() {{ cd /etc; }}\nf() {{ g; }}\ncd {SCRATCH}\nf\ntouch rel",
+            f"set -e\nf() {{ ls; }}\nf() {{ cd /etc; }}\ncd {SCRATCH}\nf\ntouch rel",
+            f"set -e\nf() {{ pushd /etc; }}\ncd {SCRATCH}\ntime f\ntouch rel",
+        ):
+            with self.subTest(script=script):
+                self.assertEqual(worst(script), guard.FORBIDDEN)
+
+    def test_a_call_that_stays_put_keeps_the_directory(self):
+        for script in (
+            f"set -e\nf() {{ ls; }}\ncd {SCRATCH}\nf\ntouch rel",
+            f"set -e\nfunction f\n{{\n  ls\n}}\ncd {SCRATCH}\nf\ntouch rel",
+            f"f() {{ ls; }}\ncd {SCRATCH} && f && touch rel",
+            f"g() {{ ls; }}\nf() {{ g; }}\ncd {SCRATCH} && f && touch rel",
+        ):
+            with self.subTest(script=script):
+                self.assertEqual(worst(script), guard.WRITE)
+
+    def test_a_cd_before_the_header_does_not_place_the_body(self):
+        """`cd X && f() { ... }` defines f; it runs where it is called."""
+        self.assertEqual(worst(f"cd {SCRATCH} && f() {{ touch rel; }}\ncd /etc && f"),
+                         guard.FORBIDDEN)

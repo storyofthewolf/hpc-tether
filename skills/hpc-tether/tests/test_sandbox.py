@@ -88,6 +88,16 @@ class TestGuardWaiver(unittest.TestCase):
                            paths=PATHS, repos={}, sandbox=[SB])
         self.assertEqual(r.worst(), guard.FORBIDDEN)
 
+    def test_a_function_defined_after_a_cd_into_it_is_not_inside(self):
+        self.assertEqual(
+            tokens("cd $HPC_SANDBOX && f() { python x.py; }\ncd /home/tester && f"),
+            [("interpreter", True)])
+
+    def test_a_function_that_moves_takes_the_caller_out(self):
+        self.assertEqual(
+            tokens("set -e\nf() { cd /home/tester; }\ncd $HPC_SANDBOX\nf\ntouch rel"),
+            [("forbidden", True)])
+
     def test_the_role_cannot_be_moved(self):
         r = guard.classify("HPC_SANDBOX=/home/tester; mkdir $HPC_SANDBOX/x\n",
                            roots=["/scratch/tester"], paths=PATHS, repos={}, sandbox=[SB])
