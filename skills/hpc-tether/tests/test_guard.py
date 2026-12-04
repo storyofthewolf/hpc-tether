@@ -891,6 +891,22 @@ class TestXargsHint(unittest.TestCase):
                     self.assertEqual(worst(script), guard.FORBIDDEN)
                     self.assertIsNotNone(guard.contains_deletion(script))
 
+    def test_quoted_parens_are_an_argument(self):
+        """Read after shlex, `"()"` looked like a header: `rm "()" squeue`
+        stepped over `rm` and passed as a read, and `grep "()" f` ran `f`."""
+        for script in ('rm "()" squeue', "rm '()' -rf /x", "rm \\( \\) -rf /x",
+                       'rm "f()" {'):
+            with self.subTest(script=script):
+                self.assertEqual(worst(script), guard.FORBIDDEN)
+                self.assertIsNotNone(guard.contains_deletion(script))
+        for script in ('grep "()" run.log', "grep '()' foo.py", 'grep "f ()" x'):
+            with self.subTest(script=script):
+                self.assertIsNone(worst(script))
+        # A name followed by `()` and no compound command is no header either.
+        self.assertEqual(worst("mytool () squeue"), guard.UNKNOWN)
+        self.assertEqual(shell.defined_functions('mytool "()" squeue\nmytool () x'),
+                         frozenset())
+
     def test_defined_names_are_the_headers_stepped_over(self):
         self.assertEqual(shell.defined_functions(
             "f () { ls; }\nfunction g { ls; }\nh()\n{\n ls\n}\necho 'k() {'"),
@@ -915,6 +931,9 @@ class TestFunctionsMoveTheCaller(unittest.TestCase):
             f"set -e\ng() {{ cd /etc; }}\nf() {{ g; }}\ncd {SCRATCH}\nf\ntouch rel",
             f"set -e\nf() {{ ls; }}\nf() {{ cd /etc; }}\ncd {SCRATCH}\nf\ntouch rel",
             f"set -e\nf() {{ pushd /etc; }}\ncd {SCRATCH}\ntime f\ntouch rel",
+            f"set -e\nf() {{ cd /etc; }}\ncd {SCRATCH}\nif f; then true; fi\ntouch rel",
+            f"set -e\nf() {{ cd /etc; }}\ncd {SCRATCH}\n{{ f; }}\ntouch rel",
+            f"set -e\nf() {{ cd /etc; }}\ncd {SCRATCH}\nwhile f; do break; done\ntouch rel",
         ):
             with self.subTest(script=script):
                 self.assertEqual(worst(script), guard.FORBIDDEN)

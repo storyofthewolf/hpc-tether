@@ -31,10 +31,17 @@ from hpctether.commands import (
     WRAPPER_VALUE_FLAGS,
 )
 
-#: A function name in a header, with `()` or `(){` glued on or not. Bash takes
-#: almost any word as a name after `function`; reading one wider than the
-#: shell would is safe, since a header only ever adds a body to classify.
+#: A function name in a header, with `()` or `(){` glued on or not.
 _FUNC_WORD_RE = re.compile(r"^([^\s()=$`'\"<>|&;{}\\]+)(\((\))?(\{)?)?$")
+
+#: What may follow a header: bash takes only a compound command as a body.
+_BODY_STARTS = frozenset({"{", "[[", "if", "for", "while", "until", "case", "select"})
+
+
+class QuotedWord(str):
+    """A word written with quotes or a backslash in it. It compares equal to
+    its text, so every rule reads it as before; it is never shell syntax, so
+    ``grep "()" f`` and ``rm \\( \\) x`` hold no function header."""
 
 
 def function_header(tokens: list[str], i: int = 0) -> "tuple[str, int] | None":
@@ -47,32 +54,44 @@ def function_header(tokens: list[str], i: int = 0) -> "tuple[str, int] | None":
     exactly these, and :func:`defined_functions` collects exactly their
     names, so a name the guard treats as a call to a payload function is
     always one whose body it classified.
+
+    Stepping over a header drops its words from the command, so only what
+    bash itself parses as a header counts: no quoted word in it, and a
+    compound command or the end of the line after it. ``rm "()" x`` and
+    ``tool () x`` are commands, not headers.
     """
+    def syntax(k):
+        return k < len(tokens) and not isinstance(tokens[k], QuotedWord)
+
     j = i
-    keyword = j < len(tokens) and tokens[j] == "function"
+    keyword = syntax(j) and tokens[j] == "function"
     if keyword:
         j += 1
-    m = _FUNC_WORD_RE.match(tokens[j]) if j < len(tokens) else None
+    m = _FUNC_WORD_RE.match(tokens[j]) if syntax(j) else None
     if not m:
         return None
     name, parens, closed, brace = m.groups()
     j += 1
     if parens and not closed:
         # `f( )`: the `)` is its own word.
-        if j < len(tokens) and tokens[j] == ")":
+        if syntax(j) and tokens[j] == ")":
             j += 1
         else:
             return None
     elif not parens:
-        if j < len(tokens) and tokens[j] == "()":
+        if syntax(j) and tokens[j] == "()":
             j += 1
-        elif j + 1 < len(tokens) and tokens[j] == "(" and tokens[j + 1] == ")":
+        elif syntax(j) and syntax(j + 1) and tokens[j] == "(" and tokens[j + 1] == ")":
             j += 2
         elif not keyword:
             return None
-    if not brace and j < len(tokens) and tokens[j] == "{":
-        j += 1
-    return name, j
+    if brace:
+        return name, j
+    if j == len(tokens):
+        return name, j
+    if not syntax(j) or not (tokens[j] in _BODY_STARTS or tokens[j].startswith("(")):
+        return None
+    return name, j + 1 if tokens[j] == "{" else j
 
 #: Shell keywords that introduce a command without being one. Splitting
 #: `if true; then rm -rf /x; fi` on `;` leaves a segment that STARTS with
@@ -470,18 +489,60 @@ def tokenize(segment: str) -> list[str]:
         tokens = shlex.split(segment, comments=False, posix=True)
     except ValueError:
         tokens = segment.split()
+    else:
+        words = _raw_words(segment)
+        if len(words) == len(tokens):
+            tokens = [QuotedWord(t) if any(c in w for c in "'\"\\") else t
+                      for t, w in zip(tokens, words)]
+        else:
+            # Can't pair the words with their source: no word is syntax.
+            tokens = [QuotedWord(t) for t in tokens]
     raw = segment.rstrip()
     # The `)` of a function header's `()` closes nothing: `f()`, `f ( )`.
-    header_parens = tokens and (tokens[-1].endswith("()") or (
-        tokens[-1] == ")" and len(tokens) > 1 and tokens[-2].endswith("(")))
+    header_parens = tokens and not isinstance(tokens[-1], QuotedWord) and (
+        tokens[-1].endswith("()") or (
+            tokens[-1] == ")" and len(tokens) > 1 and tokens[-2].endswith("(")))
     if tokens and not header_parens and raw.endswith(")") and tokens[-1].endswith(")"):
         last = tokens[-1]
         closing = min(len(raw) - len(raw.rstrip(")")), len(last) - len(last.rstrip(")")))
         if last[:-closing]:
-            tokens[-1] = last[:-closing]
+            tokens[-1] = type(last)(last[:-closing])
         else:
             tokens.pop()
     return tokens
+
+
+def _raw_words(segment: str) -> list[str]:
+    """The source text of each word ``shlex.split`` makes of ``segment``."""
+    words, cur, quote, word = [], [], None, False
+    i, n = 0, len(segment)
+    while i < n:
+        ch = segment[i]
+        if quote:
+            cur.append(ch)
+            if ch == quote:
+                quote = None
+            elif ch == "\\" and quote == '"' and i + 1 < n:
+                cur.append(segment[i + 1])
+                i += 1
+        elif ch in "'\"":
+            quote, word = ch, True
+            cur.append(ch)
+        elif ch == "\\":
+            cur.append(segment[i:i + 2])
+            word = True
+            i += 1
+        elif ch in " \t\r\n":
+            if word:
+                words.append("".join(cur))
+                cur, word = [], False
+        else:
+            cur.append(ch)
+            word = True
+        i += 1
+    if word:
+        words.append("".join(cur))
+    return words
 
 
 def strip_wrappers(tokens: list[str], headers: "set | None" = None) -> list[str]:
@@ -902,7 +963,9 @@ def line_states(lines: list, paths: dict, home: str | None,
                 # `f() { if ...`: the block the body opens closes first.
                 if header and header[1] < len(tokens) and tokens[header[1]] in _BODY_OPENERS:
                     stack.append(("other",))
-                if ANY_CD_RE.search(seg):
+                # `if f; then`, `{ f; }`: the opener's own command runs now.
+                if ANY_CD_RE.search(seg) or (
+                        calls_mover and not in_func and frame[0] != "func"):
                     cwd = None
                 continue
             pending = None
