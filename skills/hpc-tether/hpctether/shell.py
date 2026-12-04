@@ -760,7 +760,7 @@ def line_states(lines: list, paths: dict, home: str | None,
         while k + 1 < len(pairs):
             k += 1
             seg, op = pairs[k]
-            dirs.append(None if broken else cwd)
+            dirs.append(None if broken or ("func",) in stack else cwd)
             prev = pairs[k - 1][1] if k else carry
             tokens = tokenize(seg)
             while tokens and tokens[0] in ("do", "then", "else", "elif", "!"):
@@ -782,7 +782,11 @@ def line_states(lines: list, paths: dict, home: str | None,
                     stack.append(("other",))
                 continue
             if head in _OPENERS or FUNC_DEF_RE.match(head):
-                stack.append(("other",))
+                # A function body runs wherever it is called from.
+                func = head == "function" or bool(FUNC_DEF_RE.match(head))
+                stack.append(("func",) if func else ("other",))
+                if func:
+                    dirs[-1] = None
                 if ANY_CD_RE.search(seg):
                     cwd = None
                 continue
@@ -818,6 +822,18 @@ def line_states(lines: list, paths: dict, home: str | None,
         carry = next((op for seg, op in reversed(pairs) if seg.strip()), "")
         out.append(LineState(text, {} if broken else loops, dirs))
     return out
+
+
+#: `name()` or `function name`, where a command can start.
+_FUNC_NAME_RE = re.compile(
+    r"(?:^|[\s;&|({])(?:function\s+([A-Za-z_][\w-]*)|([A-Za-z_][\w-]*)\s*\(\s*\))",
+    re.M)
+
+
+def defined_functions(script: str) -> frozenset:
+    """The names the payload defines as functions. Every definition's body
+    is classified where it is written, so a call to one adds nothing."""
+    return frozenset(a or b for a, b in _FUNC_NAME_RE.findall(mask_quoted(script)))
 
 
 def loop_variants(state: LineState) -> list[str]:

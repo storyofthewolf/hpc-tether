@@ -64,6 +64,8 @@ class Context:
     repos: tuple = ()
     #: ``[policy] protected``, canonical: never written, even inside a root.
     protected: tuple[str, ...] = ()
+    #: Functions the payload defines (shell.defined_functions).
+    functions: frozenset = frozenset()
 
 
 def canonical(path: str, aliases) -> str:

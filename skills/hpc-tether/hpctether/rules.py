@@ -889,6 +889,10 @@ def fail_closed(c: Command):
     line in hpctether/commands.py, not a rule here."""
     if c.cmd in READ_COMMANDS:
         return []
+    # A function the payload defines runs its body, classified where it is
+    # written; a call to it adds nothing to judge.
+    if c.raw_cmd in c.ctx.functions:
+        return []
     return [c.v(UNKNOWN,
                 f"{c.cmd!r} is not a command this guard knows, so it can't tell "
                 "whether it writes or runs code — needs profile improvise and "

@@ -330,7 +330,8 @@ def _classify(script, roots, scratch, trust, paths, aliases, script_roots,
                            for r in (script_roots or ())),
         repos=confine.repo_rules(repos, alias_pairs),
         protected=tuple(confine.canonical(posixpath.normpath(r), alias_pairs)
-                        for r in (protected or ())))
+                        for r in (protected or ())),
+        functions=shell.defined_functions(script))
     report = Report()
     if loader_var:
         report.notes.append(

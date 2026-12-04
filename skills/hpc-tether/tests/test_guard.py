@@ -838,3 +838,30 @@ class TestShellStateCarried(unittest.TestCase):
 
     def test_shell_owned_names_are_not_tracked(self):
         self.assertEqual(worst(f"HOME={WRITABLE}\nmkdir $HOME/x"), guard.FORBIDDEN)
+
+
+class TestPayloadFunctions(unittest.TestCase):
+    """A call to a function the payload defines is judged by the body,
+    which is classified where it is written. Payloads from real sessions."""
+
+    def test_calls_to_a_read_only_function(self):
+        for script in (
+            f"N={WRITABLE}\ncnt() {{ find \"$1\" -maxdepth 40 2>/dev/null | wc -l; }}\n"
+            "for d in $N/* $N/.[!.]*; do [ -e \"$d\" ] && printf \"%8d  %s\\n\" "
+            "$(cnt \"$d\") \"$d\"; done | sort -rn",
+            "norm() { grep -v '^$' \"$1\" | sort; }\ndiff <(norm a) <(norm b) || true",
+            "function g {\n  ls -l \"$1\"\n}\ng /x",
+        ):
+            with self.subTest(script=script):
+                self.assertIsNone(worst(script))
+
+    def test_the_body_decides(self):
+        self.assertEqual(worst("f() { rm -rf /x; }\nf"), guard.FORBIDDEN)
+        self.assertEqual(worst("f() { touch marker; }\nf"), guard.WRITE)
+        # The body runs where it is called from, not where it is written.
+        self.assertEqual(worst(f"cd {SCRATCH}\nf() {{ touch marker; }}\ncd /etc\nf"),
+                         guard.FORBIDDEN)
+
+    def test_undefined_names_stay_unknown(self):
+        self.assertEqual(worst('cnt "$d"'), guard.UNKNOWN)
+        self.assertEqual(worst('echo "f() {"\nf'), guard.UNKNOWN)

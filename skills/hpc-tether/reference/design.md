@@ -155,6 +155,9 @@ deletes the special cases it covers. The rules so far:
   literal words is checked once per word. A heredoc, `eval`, `source`,
   `set +e` or a `trap` turns this off. `cd DIR && a; b` still places only
   `a`: a `cd` that fails inside `&&` does not stop the payload.
+- A call to a function the payload defines is judged by the function's
+  body, which is classified where it is written; the body's relative paths
+  are placed by where it is called from, so they count as unknown.
 
 ## How the guard is built
 
