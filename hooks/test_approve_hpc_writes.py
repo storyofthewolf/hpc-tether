@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -153,12 +154,28 @@ class TestPlainWords(unittest.TestCase):
         sites = Path(self.tmp) / "sites"
         sites.mkdir()
         example = HOOK.parent.parent / "skills" / "hpc-tether" / "sites" / "example.toml"
-        shutil.copy(example, sites / "example.toml")
+        # At observe hpc-run sends nothing, so the hook stays silent; these
+        # tests are about the words of a prompt that is shown.
+        text = example.read_text().replace('profile = "observe"', 'profile = "improvise"')
+        (sites / "example.toml").write_text(text)
         self.env = mock.patch.dict(os.environ, {"HPC_TETHER_SITES": str(sites),
                                                 "HPC_TETHER_AUDIT": str(Path(self.tmp) / "a.jsonl")})
         self.env.start()
         self.addCleanup(shutil.rmtree, self.tmp)
         self.addCleanup(self.env.stop)
+
+    def set_profile(self, level):
+        path = Path(self.tmp) / "sites" / "example.toml"
+        path.write_text(re.sub(r'(?m)^profile = "\w+"', f'profile = "{level}"', path.read_text()))
+
+    def test_silent_when_the_profile_refuses(self):
+        """It asked the user to approve what hpc-run then refused locally."""
+        cmd = f"{BIN}/hpc-run --allow-exec - <<'EOF'\npython -c 'print(1)'\nEOF"
+        self.set_profile("operate")
+        self.assertIsNone(approve.decide({"tool_name": "Bash", "tool_input": {"command": cmd},
+                                          "permission_mode": "auto"}))
+        self.set_profile("improvise")
+        self.assertIn("Approving --allow-exec", self.reason(cmd))
 
     def reason(self, command):
         out = approve.decide({"tool_name": "Bash", "tool_input": {"command": command},

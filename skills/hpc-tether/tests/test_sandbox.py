@@ -185,6 +185,16 @@ class TestHpcRun(unittest.TestCase):
         self.assertEqual(code, transport.EXIT_GUARD)
         self.assertIn("--allow-write was not given", err)
 
+    def test_trust_check_shows_the_waiver(self):
+        """hpc-trust check named the tier and not that nothing asks, so an
+        agent added a token the sandbox had made needless."""
+        with TempSites(SANDBOX_TOML.format(profile="prepare")):
+            _, out, _ = _run(_load_bin("hpc-trust"), ["--site", "testsite", "check", "-"],
+                             "mkdir -p $HPC_SANDBOX/x\nmkdir -p $HPC_SCRATCH/y\n")
+        inside, outside = [l for l in out.splitlines() if l.startswith("write")]
+        self.assertIn("(sandbox: no token)", inside)
+        self.assertNotIn("sandbox", outside)
+
     def test_never_widens_the_profile(self):
         # Code run inside the sandbox still needs improvise.
         code, _, err = self.run_at("operate", "cd $HPC_SANDBOX/x && python a.py\n")

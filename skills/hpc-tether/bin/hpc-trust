@@ -76,30 +76,48 @@ def cmd_list(args, target) -> int:
     return 0
 
 
-def _classify(script, target):
+def _classify(script, target, trusted=True):
     return guard.classify(
         script,
         roots=target.guard_roots(),
         scratch=target.paths.get("scratch"),
-        trust=trust.Roots.for_site(target),
+        trust=trust.Roots.for_site(target) if trusted else None,
         paths=target.paths,
         aliases=target.aliases,
         script_roots=target.script_roots,
         repos=target.repos,
         protected=target.protected,
+        sandbox=target.sandbox_roots,
     )
 
 
 def cmd_describe(args, target) -> int:
+    # A REFUSED line means hpc-run refuses the payload locally and sends
+    # nothing, so the approval hook does not ask. Each one mirrors a refusal
+    # in hpc-run, and must never claim one hpc-run would not make: the hook
+    # then stays silent on a call that needs approval.
     script = sys.stdin.read()
+    if not target.allows("prepare"):
+        print(f"REFUSED, never sent: profile {target.profile!r} runs no "
+              "hpc-run payload (only the fixed tools)")
+        return 0
     repeats = guard.sbatch_repeats(script)
     if repeats:
-        # hpc-run refuses this locally, so the approval hook should not ask
-        #.
         print(f"REFUSED, never sent: submits job name {', '.join(repeats)} more than once")
         return 0
-    print(describe_mod.describe(script, _classify(script, target), target.paths,
-                                    target.aliases))
+    report = _classify(script, target)
+    if report.worst() not in (guard.FORBIDDEN, guard.TRAVERSAL):
+        # hpc-run trusts script roots only from operate up. Fewer roots can
+        # only raise the level a payload needs, so this is the least hpc-run
+        # asks for.
+        as_run = (report if target.allows("operate")
+                  else _classify(script, target, trusted=False))
+        needed = profile_mod.needed_for(as_run)
+        if not target.allows(needed):
+            print(f"REFUSED, never sent: needs profile {needed!r}; site "
+                  f"{target.name!r} is at {target.profile!r}")
+            return 0
+    print(describe_mod.describe(script, report, target.paths, target.aliases))
     return 0
 
 
@@ -111,7 +129,9 @@ def cmd_check(args, target) -> int:
     for use in report.uses:
         print(f"{use.tier:<11} {use.path} {use.args}".rstrip())
     for v in report.violations:
-        print(f"{v.kind:<11} line {v.lineno}: {v.line}")
+        # Inside the sandbox roots the profile still decides, but nothing asks.
+        waived = "" if v.token else " (sandbox: no token)"
+        print(f"{v.kind:<11} line {v.lineno}: {v.line}{waived}")
     print(f"\nworst tier: {report.worst() or 'read (no token)'}")
     if report.worst() in (guard.FORBIDDEN, guard.TRAVERSAL):
         needed = "none (never sent)"

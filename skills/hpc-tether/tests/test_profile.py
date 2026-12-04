@@ -204,6 +204,21 @@ class TestHpcRunLevels(unittest.TestCase):
         self.assertEqual(row["refusal"], "job name submitted more than once")
         self.assertTrue(out.startswith("REFUSED, never sent:"), out)
 
+    def test_describe_says_refused_exactly_when_the_profile_refuses(self):
+        """The approval hook stays silent on a payload describe calls
+        REFUSED. It asked for payloads the profile refused locally; it must
+        never stay silent on one hpc-run would send."""
+        trust_bin = _load_bin("hpc-trust")
+        for level in profile.LEVELS:
+            for payload in CASES:
+                with self.subTest(level=level, payload=payload), Sites(level):
+                    _, _, err = _run(self.mod, ["--site", "testsite", "--dry-run",
+                                                *ALL_TOKENS, "-"], payload)
+                    _, out, _ = _run(trust_bin, ["--site", "testsite", "describe", "-"],
+                                     payload)
+                    self.assertEqual(out.startswith("REFUSED, never sent:"),
+                                     "REFUSED by profile" in err, (out, err))
+
     def test_missing_token_is_logged_as_the_token(self):
         """Never 'needs profile prepare' at prepare."""
         for level, payload, token in (("prepare", WRITE, "--allow-write"),
