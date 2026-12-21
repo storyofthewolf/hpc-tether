@@ -1,9 +1,11 @@
 # hpc-tether
 
-A Claude Code plugin that lets an AI agent work on an HPC cluster (check the
-queue, read logs, inspect netCDF output, pull results down, and, if you allow
-it, edit files and run jobs) through one guarded, audited path. Built for
-SLURM clusters reached over an SSH ControlMaster, and used daily on one.
+A harness-agnostic agent plugin and toolkit that lets an AI agent work on an HPC
+cluster (check the queue, read logs, inspect netCDF output, pull results down,
+and, if you allow it, edit files and run jobs) through one guarded, audited
+path. Built for SLURM clusters reached over an SSH ControlMaster, and used daily
+on one. Works with Antigravity (Gemini), Claude Code, and any agent supporting
+the open `SKILL.md` standard (such as OpenAI Codex).
 
 The agent acts as you on shared, mostly unbacked-up storage. The toolkit
 steers it: it routes work through fixed tools, refuses the mistakes agents
@@ -25,7 +27,7 @@ behalf:
 
 - **A plain `ssh` command** reaches the cluster as written. Nothing checks it,
   nothing decides whether it needs you, and the only record is the agent's
-  own account. Claude Code's permissions can't tell `ssh host ls` from
+  own account. Generic shell allowlists can't tell `ssh host ls` from
   `ssh host rm -rf …`, so you either approve every call or allow them all.
 - **An `hpc-*` call** passes a second reader (the guard refuses common
   mistakes before anything is sent), a gate (reads run freely; anything that
@@ -129,13 +131,14 @@ session runs jobs and your trusted scripts but no code the agent writes.
   the directories you list. A write the guard can't place is refused.
 - **It refuses in-place editing.** Files are pulled, edited locally, and
   pushed back with a backup and a check that nobody changed them meanwhile.
-- **It blocks raw `ssh`/`scp`/`rsync` in the agent's Bash calls** with a
+- **It blocks raw `ssh`/`scp`/`rsync` in the agent's shell calls** with a
   hook. Everything goes through the toolkit, which runs each payload under a
   remote watchdog and logs it to `~/.local/state/hpc-tether/` (see
   `hpc-audit`).
-- **It asks you before each write it sends**: a Claude Code permission
-  prompt, which the agent cannot answer for you, including in auto mode. A
-  command the guard takes for a read sends no prompt.
+- **It asks you before each write it sends**: a harness permission prompt
+  (forced on every write so cached approvals never bypass consent), which the
+  agent cannot answer for you. A command the guard takes for a read sends no
+  prompt.
 
 ## What it does not promise
 
@@ -146,22 +149,27 @@ session runs jobs and your trusted scripts but no code the agent writes.
   `skills/hpc-tether/reference/design.md`. The real backstops are your
   approval prompts, your account's own permissions, and backups.
 - **The agent's own shell can reach the SSH socket directly**, as can a
-  program it writes, which can also load a site file of its own. Claude
-  Code's sandboxing, not this plugin, controls that.
+  program it writes, which can also load a site file of its own. Your agent
+  harness's sandboxing, not this plugin, controls that.
 - **Trusted means committed.** The script that runs must be a regular file
   tracked in a clean checkout; gitignored files it imports are not checked.
   Declare each git submodule under a script root as a root of its own: the
   tracked-file check reads the parent's index, which holds only the gitlink. If an agent
   can commit and push to a trusted repository, its code arrives through
   `git pull`. Review those commits.
-- **Codex and other agents** can use the tools, but without Claude Code there
-  is no approval prompt and no `ssh` block; only the profile and guard apply.
+- **Harness hook coverage:** Full pre-tool hook enforcement (raw `ssh` block,
+  per-write approval prompts, site-file protection) is built in for
+  **Antigravity** (root `plugin.json` + `hooks.json`) and **Claude Code**
+  (`.claude-plugin/` + `hooks/hooks.json`) through a shared `hooks/harness.py`
+  adapter. **Codex and other `SKILL.md` agents** can use the skill and CLI
+  tools directly, with the profile and payload guard enforced by the toolkit.
 - SLURM only. Tested on one cluster: a gateway login with 2FA, GPFS storage.
 
 ## Requirements
 
-- **Locally:** Claude Code, Python 3.11 or newer on `PATH` (the tools find
-  it), and OpenSSH.
+- **Locally:** An AI coding agent harness (Antigravity, Claude Code, Codex, or
+  any tool supporting `SKILL.md`), Python 3.11 or newer on `PATH` (the tools
+  find it), and OpenSSH.
 - **On the cluster:** `bash`, GNU `timeout`, SLURM (`squeue`, `sacct`), and
   `git`. For `hpc-nc`, a Python with `numpy` and `netCDF4` (often from a
   module; the site file's `python_bin` points at it).
@@ -174,13 +182,39 @@ SSH connections and on automated agents acting under your account.
 
 ## Install
 
+### Antigravity (Gemini)
+
+Clone the repository and register its parent directory in
+`~/.gemini/config/plugins.json`:
+
+```json
+{
+  "entries": [
+    {
+      "path": "/path/to/parent-dir",
+      "include_only": ["hpc-tether"]
+    }
+  ]
+}
+```
+
+Antigravity loads root `plugin.json`, root `hooks.json`, and
+`skills/hpc-tether/SKILL.md` directly from the checkout.
+
+### Claude Code
+
 ```
 /plugin marketplace add storyofthewolf/hpc-tether
 /plugin install hpc-tether@hpc-tether
 ```
 
-Then create your site file. Copy the template
-`skills/hpc-tether/sites/example.toml` to
+### OpenAI Codex and other `SKILL.md` agents
+
+Clone the repository and point your agent's skill path (e.g., `~/.agents/skills/`
+or `.agents/skills/`) at `skills/hpc-tether/`.
+
+### Site file setup
+Copy the template `skills/hpc-tether/sites/example.toml` to
 `~/.config/hpc-tether/sites/<name>.toml` and edit it:
 
 - `user`, and your `scratch` path under `[paths]`.
@@ -219,7 +253,9 @@ down". The agent picks the tool:
 ## Seeing it work
 
 You don't have to take the agent's word for what happened on the cluster.
-The plugin tells you itself, from its audit log:
+Every call is recorded in `~/.local/state/hpc-tether/` (inspectable anytime via
+`hpc-audit` or `hpc-status`). In harnesses that support inline hook banners
+(such as Claude Code), the plugin also prints live receipts from the audit log:
 
 - **At first use**, when the agent loads the skill or runs its first
   cluster command: one line per site, profile and whether the connection is

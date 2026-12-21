@@ -39,12 +39,12 @@ stdin is `/dev/null`. While the script was on stdin, a command that reads
 stdin (`srun`, a nested `ssh`, `cat`, a script asking "Proceed? [y/N]")
 consumed the lines after it: they never ran, and the payload still exited 0.
 
-A foreground Bash call in Claude Code is capped at 10 minutes. A `--timeout`
-chosen to fit under that cap is what killed 10–30 minute analysis runs
-(`trend.py` over a long series, a `my-script.py` scan). Past about 540 s on a
-foreground call, the Bash tool kills the local side first, and the remote side
-is left to ssh's hangup instead of the watchdog. Hence: background the call,
-and give the work the time it needs.
+A foreground shell call in most agent harnesses has a short timeout cap (often
+10 minutes). A `--timeout` chosen to fit under that cap is what killed 10–30
+minute analysis runs (`trend.py` over a long series, a `my-script.py` scan).
+Past about 540 s on a foreground call, the harness kills the local side first,
+and the remote side is left to ssh's hangup instead of the watchdog. Hence:
+background the call, and give the work the time it needs.
 
 ## Fixed tools first
 
@@ -371,4 +371,4 @@ not converge (see "What the guard is, and is not"). None is a promise.
 - A program the agent writes reaching the SSH socket, or loading its own
   configuration.
 - The agent's own local shell reaching the ControlMaster socket directly. This
-  is the one gap at every profile; only Claude Code's sandboxing closes it.
+  is the one gap at every profile; only the harness's sandboxing closes it.

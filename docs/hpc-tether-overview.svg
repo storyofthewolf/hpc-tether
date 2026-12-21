@@ -45,7 +45,7 @@
 
   <!-- Agent -->
   <rect class="box" x="20" y="60" width="160" height="110" rx="10"/>
-  <text class="title" x="36" y="88">Claude Code agent</text>
+  <text class="title" x="36" y="88">AI coding agent</text>
   <text class="text" x="36" y="114">works on the cluster</text>
   <text class="text" x="36" y="134">for you, through</text>
   <text class="text" x="36" y="154">hpc-tether only</text>

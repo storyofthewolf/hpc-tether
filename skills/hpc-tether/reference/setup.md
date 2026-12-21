@@ -8,8 +8,8 @@ often through a gateway host) on *every* connection, which normally makes them
 unreachable from an agent that has no TTY. A persistent ControlMaster socket
 removes that barrier: the user authenticates once, the master stays alive, and
 every later `ssh`/`rsync`/`scp` rides that already-authenticated socket with no
-prompt. Claude Code runs as the local user with the real `$HOME`, so it reads
-the same config and the same sockets — it is simply another client on the
+prompt. The agent harness runs as the local user with the real `$HOME`, so it
+reads the same config and the same sockets. It is simply another client on the
 master.
 
 ## Your center's baseline
@@ -76,9 +76,10 @@ through `bin/hpc-run`.
 ## The harness-level fence
 
 The skill's "never hand-roll `ssh`" rule is prose the model follows. The
-fence that holds regardless is two PreToolUse hooks, which the plugin
-registers itself (`hooks/hooks.json`); Claude Code runs them before every
-Bash command, in every session and subagent:
+fence that holds regardless is a set of PreToolUse hooks registered by the
+plugin (root `hooks.json` for Antigravity, `hooks/hooks.json` for Claude Code)
+and normalized by `hooks/harness.py`, running before every shell command in
+every session and subagent:
 
 - `block_raw_ssh.py` blocks a command whose verb is a transport program
   (`ssh`, `scp`, `sftp`, `rsync`, ...) and whose target is an HPC host, and
@@ -90,11 +91,10 @@ Bash command, in every session and subagent:
   command carrying a confirmation token, and refuses one in
   `bypassPermissions` mode.
 
-Do not add `ssh`/`scp`/`rsync` deny rules to `~/.claude/settings.json` as
-well. They duplicate the hook, and a blanket rule such as `Bash(ssh *)`
-overrides it: it is checked first and blocks ssh to every host, not only
-clusters. The hook reads your site files, so adding a cluster needs no
-settings change.
+Do not add blanket `ssh`/`scp`/`rsync` deny rules to your harness settings
+(such as `~/.claude/settings.json`) as well. They duplicate the hook, and a
+blanket rule overrides it by blocking ssh to every host, not only clusters. The
+hook reads your site files, so adding a cluster needs no settings change.
 
 The toolkit itself is unaffected: its `ssh` and `scp` calls are Python
 subprocess calls, not Bash tool command lines. A script that shells out to
