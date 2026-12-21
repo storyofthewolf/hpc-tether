@@ -52,6 +52,11 @@ import re
 import sys
 from pathlib import Path
 
+_HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
+if _HOOK_DIR not in sys.path:
+    sys.path.insert(0, _HOOK_DIR)
+import harness  # noqa: E402
+
 try:
     import tomllib
 except ImportError:  # Python < 3.11 (macOS /usr/bin/python3): read `host` by regex.
@@ -459,16 +464,9 @@ def hpc_target(command: str, verb: str, args, hosts) -> bool:
 
 
 
-def deny(reason, notice):
-    """Block the call: ``reason`` goes to the agent, ``notice`` to the user.
-
-    A JSON deny rather than exit 2, so the user gets a line of their own
-    (systemMessage) instead of only the agent-facing text in the tool row.
-    """
-    json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                      "permissionDecision": "deny",
-                                      "permissionDecisionReason": reason},
-               "systemMessage": notice}, sys.stdout)
+def deny(reason, notice, protocol="claude"):
+    """Block the call: ``reason`` goes to the agent, ``notice`` to the user."""
+    json.dump(harness.pre_tool_response(protocol, "deny", reason, notice), sys.stdout)
     return 0
 
 
@@ -477,9 +475,10 @@ def main() -> int:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
         return 0
-    if payload.get("tool_name") != "Bash":
+    ev = harness.parse(payload)
+    if ev["kind"] != "shell":
         return 0
-    command = (payload.get("tool_input") or {}).get("command", "") or ""
+    command = ev["command"]
     transports = [(v, a) for v, a in commands(command) if v in TRANSPORTS]
     if not transports:
         return 0
@@ -489,7 +488,7 @@ def main() -> int:
         return 0
     return deny(
         f"blocked: raw `{hit}` to an HPC site (or a target the hook cannot read)\n"
-        "from the Bash tool. Hosts without a site file are not blocked;\n"
+        "from the shell tool. Hosts without a site file are not blocked;\n"
         "write the target host literally.\n"
         "All cluster contact goes through the hpc-tether verbs, which ride the\n"
         "same ControlMaster with a payload guard, a remote watchdog, and an audit\n"
@@ -498,7 +497,8 @@ def main() -> int:
         "If none fits, print the exact command for the user to run by hand.\n"
         "(hook: hpc-tether/hooks/block_raw_ssh.py)\n",
         f"hpc-tether ▸ BLOCKED: the agent tried raw `{hit}`; nothing ran. "
-        "It was told to use the hpc-* tools instead.")
+        "It was told to use the hpc-* tools instead.",
+        protocol=ev["protocol"])
 
 
 if __name__ == "__main__":

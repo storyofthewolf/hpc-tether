@@ -70,6 +70,67 @@ class TestManifests(unittest.TestCase):
     def test_skill_where_the_plugin_looks(self):
         self.assertTrue((ROOT / "skills" / "hpc-tether" / "SKILL.md").is_file())
 
+    def test_antigravity_root_manifests_and_hooks(self):
+        plugin = json.loads((ROOT / "plugin.json").read_text())
+        self.assertEqual(plugin["name"], "hpc-tether")
+        hooks = json.loads((ROOT / "hooks.json").read_text())["hpc-tether"]
+        pre = hooks["PreToolUse"]
+        self.assertEqual([e["matcher"] for e in pre], ["run_command", "edit_file|write_file"])
+        # Verify Antigravity PreToolUse protojson contract end-to-end.
+        push_event = json.dumps({
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-test",
+            "toolCall": {
+                "id": "call-1",
+                "name": "run_command",
+                "args": {"CommandLine": "/x/bin/hpc-push f.csv --yes"},
+            },
+        })
+        ssh_event = json.dumps({
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-test",
+            "toolCall": {
+                "id": "call-2",
+                "name": "run_command",
+                "args": {"CommandLine": "ssh $H ls"},
+            },
+        })
+        site_event = json.dumps({
+            "hookEventName": "PreToolUse",
+            "conversationId": "conv-test",
+            "toolCall": {
+                "id": "call-3",
+                "name": "write_file",
+                "args": {"Path": os.path.expanduser("~/.config/hpc-tether/sites/discover.toml")},
+            },
+        })
+        for py in PYTHONS:
+            env = dict(os.environ, PATH=f"{Path(py).parent}:/usr/bin:/bin")
+            # approve_hpc_writes -> force_ask
+            p = subprocess.run(["sh", "-c", "python3 ./hooks/approve_hpc_writes.py"],
+                               cwd=str(ROOT), input=push_event,
+                               capture_output=True, text=True, env=env)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            out = json.loads(p.stdout)
+            self.assertEqual(out["decision"], "force_ask")
+            self.assertEqual(set(out.keys()), {"decision", "reason"})
+            # block_raw_ssh -> deny
+            p = subprocess.run(["sh", "-c", "python3 ./hooks/block_raw_ssh.py"],
+                               cwd=str(ROOT), input=ssh_event,
+                               capture_output=True, text=True, env=env)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            out = json.loads(p.stdout)
+            self.assertEqual(out["decision"], "deny")
+            self.assertEqual(set(out.keys()), {"decision", "reason"})
+            # protect_site_file on write_file -> deny
+            p = subprocess.run(["sh", "-c", "python3 ./hooks/protect_site_file.py"],
+                               cwd=str(ROOT), input=site_event,
+                               capture_output=True, text=True, env=env)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            out = json.loads(p.stdout)
+            self.assertEqual(out["decision"], "deny")
+            self.assertEqual(set(out.keys()), {"decision", "reason"})
+
 
 if __name__ == "__main__":
     unittest.main()

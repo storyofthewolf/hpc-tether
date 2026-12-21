@@ -5,9 +5,10 @@ description: Required for all contact with an HPC cluster (a host with a site fi
 
 # HPC tether
 
-The toolkit is at `${CLAUDE_PLUGIN_ROOT}/skills/hpc-tether`. Paths below are
-relative to it; run each verb by its full path,
-`${CLAUDE_PLUGIN_ROOT}/skills/hpc-tether/bin/hpc-check`. Every verb takes
+The toolkit lives in the directory containing this `SKILL.md` (for example
+`<skill-dir>` or `${CLAUDE_PLUGIN_ROOT}/skills/hpc-tether` when exported).
+Paths below are relative to it; run each verb by its full path,
+`<skill-dir>/bin/hpc-check`. Every verb takes
 `--help` and `--site NAME`. The cluster gets only what it must run; heavy work
 happens locally. **Never copy, clone or push this toolkit to a cluster.** The
 toolkit steers and catches common mistakes; it is not a security boundary.

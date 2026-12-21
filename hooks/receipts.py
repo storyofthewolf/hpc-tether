@@ -45,6 +45,9 @@ import sys
 from datetime import datetime, timezone
 
 HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
+if HOOK_DIR not in sys.path:
+    sys.path.insert(0, HOOK_DIR)
+import harness  # noqa: E402
 BIN = os.path.join(os.path.dirname(HOOK_DIR), "skills", "hpc-tether", "bin")
 
 SETTINGS = ("all", "notable", "off")
@@ -394,8 +397,9 @@ def record_plugin_root():
 def on_start(event):
     """Silent: record the plugin's place and start receipts from now."""
     record_plugin_root()
-    session = event.get("session_id") or ""
-    if session and event.get("source") not in ("resume", "compact"):
+    ev = harness.parse(event)
+    session = ev["session_id"]
+    if session and ev["source"] not in ("resume", "compact"):
         # Receipts start from now, not from the month's earlier entries.
         try:
             write_cursor(session, audit_file(), os.path.getsize(audit_file()))
@@ -425,15 +429,15 @@ def is_first_use_skill(event):
 
 
 def on_tool(event):
-    tool_input = event.get("tool_input") or {}
+    ev = harness.parse(event)
     if is_first_use_skill(event):
         entries_wanted = False
-    elif event.get("tool_name") == "Bash" and _TOOL.search(tool_input.get("command", "") or ""):
+    elif ev["kind"] == "shell" and _TOOL.search(ev["command"]):
         entries_wanted = True
     else:
         return None
     mode = setting()
-    session = event.get("session_id") or ""
+    session = ev["session_id"]
     if mode == "off" or not session:
         return None
     lines = []
@@ -523,7 +527,8 @@ def main():
             pass
         return 0
     try:
-        name = event.get("hook_event_name")
+        ev = harness.parse(event)
+        name = ev["event"]
         if name == "SessionStart":
             message = on_start(event)
         elif name in ("PostToolUse", "PostToolUseFailure"):
@@ -532,8 +537,11 @@ def main():
             message = None
     except Exception:  # never in the user's way
         return 0
-    if message:
-        json.dump({"systemMessage": message}, sys.stdout)
+    out = harness.post_response(ev["protocol"], message)
+    if out:
+        json.dump(out, sys.stdout)
+    elif ev["protocol"] == "antigravity":
+        json.dump({}, sys.stdout)
     return 0
 
 

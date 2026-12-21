@@ -40,6 +40,11 @@ import shlex
 import subprocess
 import sys
 
+_HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
+if _HOOK_DIR not in sys.path:
+    sys.path.insert(0, _HOOK_DIR)
+import harness  # noqa: E402
+
 BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                    "skills", "hpc-tether", "bin")
 
@@ -333,10 +338,8 @@ def describe(command: str) -> str:
     return "; ".join(parts)
 
 
-def _decision(kind: str, reason: str) -> dict:
-    return {"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                   "permissionDecision": kind,
-                                   "permissionDecisionReason": reason}}
+def _decision(kind: str, reason: str, protocol: str = "claude") -> dict:
+    return harness.pre_tool_response(protocol, kind, reason)
 
 
 def _unattended(session: str) -> dict | None:
@@ -370,9 +373,11 @@ def _unattended(session: str) -> dict | None:
 
 def decide(payload: dict) -> dict | None:
     """The hook's decision for one PreToolUse event, or None to stay silent."""
-    if payload.get("tool_name") != "Bash":
+    ev = harness.parse(payload)
+    if ev["kind"] != "shell":
         return None
-    command = (payload.get("tool_input") or {}).get("command", "") or ""
+    proto = ev["protocol"]
+    command = ev["command"]
     used = _tokens_used(command)
     if not used:
         return None
@@ -381,7 +386,7 @@ def decide(payload: dict) -> dict | None:
         what = describe(command)
     except Exception:  # a summary is a courtesy; the prompt must still appear
         what = ""
-    if _unattended(payload.get("session_id") or ""):
+    if _unattended(ev["session_id"]):
         head = ("hpc-tether: this %s. " % what) if what else "hpc-tether: "
         return _decision("deny", (
             head + "This session is UNATTENDED (the user's /hpc-tether:unattended "
@@ -392,8 +397,8 @@ def decide(payload: dict) -> dict | None:
             "(reads, and work inside the sandbox). If it runs none, and the "
             "names are only in text it writes (a log or journal line, an echo, "
             "a commit message), this match is false: reword that text without "
-            "the hpc-* and flag names and run it again."))
-    if payload.get("permission_mode") == "bypassPermissions":
+            "the hpc-* and flag names and run it again."), proto)
+    if ev["permission_mode"] == "bypassPermissions":
         # The generic token label said "replace a file" for a
         # push that would have created one; lead with the specific phrase.
         head = ("hpc-tether: this %s. " % what) if what else "hpc-tether: "
@@ -401,11 +406,11 @@ def decide(payload: dict) -> dict | None:
             head + "That needs a person's approval, and bypassPermissions "
             "mode skips the prompt that asks for it, so it is refused ("
             + ", ".join(used)
-            + "). Leave bypass mode to run it, or run the command yourself."))
+            + "). Leave bypass mode to run it, or run the command yourself."), proto)
     if what and _all_refused(command, what):
         return None  # the guard refuses it locally and sends nothing
     head = ("hpc-tether: this %s.\n" % what) if what else ""
-    return _decision("ask", head + "Approving " + "; ".join(lines))
+    return _decision("ask", head + "Approving " + "; ".join(lines), proto)
 
 
 def main() -> int:

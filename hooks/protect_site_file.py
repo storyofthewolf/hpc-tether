@@ -34,6 +34,11 @@ import os
 import re
 import sys
 
+_HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
+if _HOOK_DIR not in sys.path:
+    sys.path.insert(0, _HOOK_DIR)
+import harness  # noqa: E402
+
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 ANY_OPERAND = frozenset({"tee", "touch", "truncate", "rm", "unlink", "chmod", "chown",
                          "shred", "mkdir"})
@@ -174,16 +179,9 @@ def bash_write(command, dirs):
 
 
 
-def deny(reason, notice):
-    """Block the call: ``reason`` goes to the agent, ``notice`` to the user.
-
-    A JSON deny rather than exit 2, so the user gets a line of their own
-    (systemMessage) instead of only the agent-facing text in the tool row.
-    """
-    json.dump({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-                                      "permissionDecision": "deny",
-                                      "permissionDecisionReason": reason},
-               "systemMessage": notice}, sys.stdout)
+def deny(reason, notice, protocol="claude"):
+    """Block the call: ``reason`` goes to the agent, ``notice`` to the user."""
+    json.dump(harness.pre_tool_response(protocol, "deny", reason, notice), sys.stdout)
     return 0
 
 
@@ -192,27 +190,28 @@ def main():
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
         return 0
-    tool = payload.get("tool_name")
-    tool_input = payload.get("tool_input") or {}
+    ev = harness.parse(payload)
     dirs = protected_dirs()
     what = None
-    if tool in EDIT_TOOLS:
-        path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+    if ev["kind"] == "edit":
+        path = ev["path"]
         if path and _under(path, dirs):
-            what = f"{tool} on {path}"
-    elif tool == "Bash":
-        command = tool_input.get("command", "") or ""
+            what = f"{ev['raw_tool']} on {path}"
+    elif ev["kind"] == "shell":
+        command = ev["command"]
         name = override_set(command)
         if name:
             return deny(OVERRIDE_MESSAGE.format(name=name),
                         "hpc-tether ▸ BLOCKED: the agent tried to set %s, which would "
-                        "redirect hpc-tether's settings or audit log; nothing ran." % name)
+                        "redirect hpc-tether's settings or audit log; nothing ran." % name,
+                        protocol=ev["protocol"])
         what = bash_write(command, dirs)
     if what is None:
         return 0
     return deny(MESSAGE.format(what=what),
                 "hpc-tether ▸ BLOCKED: the agent tried to change your hpc-tether "
-                "settings (%s); nothing ran. Only you edit them." % what)
+                "settings (%s); nothing ran. Only you edit them." % what,
+                protocol=ev["protocol"])
 
 
 if __name__ == "__main__":

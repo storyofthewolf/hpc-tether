@@ -1,0 +1,55 @@
+{
+  "hpc-tether": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/block_raw_ssh.py",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 ./hooks/approve_hpc_writes.py",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "python3 ./hooks/protect_site_file.py",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/protect_site_file.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/receipts.py",
+        "timeout": 20
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/receipts.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
