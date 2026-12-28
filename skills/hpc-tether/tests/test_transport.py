@@ -581,3 +581,107 @@ class TestCutPipelines(unittest.TestCase):
         self.assertContinues("(yes | head -1)\n"
                              "seq 1 100000 | while read -r l; do break; done\n"
                              "echo after", "after\n", min_major=4)
+
+
+class TestSiteDefaultTimeout(unittest.TestCase):
+    """`[policy] default_timeout` sets hpc-run's default and surfaces in hpc-check."""
+
+    def _load_bin(self, name: str):
+        import importlib.machinery, importlib.util
+        p = Path(__file__).resolve().parent.parent / "bin" / name
+        loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), str(p))
+        spec = importlib.util.spec_from_loader(name.replace("-", "_"), loader)
+        m = importlib.util.module_from_spec(spec)
+        loader.exec_module(m)
+        return m
+
+    def _write_site(self, tmpdir: str, default_timeout: int | None) -> None:
+        extra = f"default_timeout = {default_timeout}\n" if default_timeout is not None else ""
+        (Path(tmpdir) / "t.toml").write_text(
+            'name = "t"\n'
+            'host = "cluster.example.edu"\n'
+            'scheduler = "slurm"\n'
+            'user = "tester"\n'
+            '[policy]\n'
+            'profile = "prepare"\n'
+            f'{extra}'
+            '[paths]\n'
+            'scratch = "/scratch/tester"\n'
+        )
+
+    def _run_hpc_run(self, tmpdir: str, argv: list[str], script: str = "echo hi\n"):
+        import io, os, contextlib
+        old_sites = os.environ.get("HPC_TETHER_SITES")
+        os.environ["HPC_TETHER_SITES"] = tmpdir
+        old_stdin = sys.stdin
+        sys.stdin = io.StringIO(script)
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = self._load_bin("hpc-run").main(argv)
+            return rc, out.getvalue(), err.getvalue()
+        finally:
+            sys.stdin = old_stdin
+            if old_sites is None:
+                os.environ.pop("HPC_TETHER_SITES", None)
+            else:
+                os.environ["HPC_TETHER_SITES"] = old_sites
+
+    def _run_hpc_check(self, tmpdir: str):
+        import io, os, contextlib
+        old_sites = os.environ.get("HPC_TETHER_SITES")
+        os.environ["HPC_TETHER_SITES"] = tmpdir
+        orig_check = transport.check_master
+        transport.check_master = lambda site: (True, "Master running")
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = self._load_bin("hpc-check").main(["--site", "t"])
+            return rc, out.getvalue(), err.getvalue()
+        finally:
+            transport.check_master = orig_check
+            if old_sites is None:
+                os.environ.pop("HPC_TETHER_SITES", None)
+            else:
+                os.environ["HPC_TETHER_SITES"] = old_sites
+
+    def test_hpc_run_uses_site_default_timeout(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self._write_site(d, 300)
+            rc, out, err = self._run_hpc_run(d, ["--site", "t", "--dry-run", "-"])
+            self.assertEqual(rc, 0, err)
+            self.assertIn(f"timeout --kill-after={transport.WATCHDOG_KILL_AFTER} 285 ", out)
+
+    def test_hpc_run_cli_timeout_overrides_site_default(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self._write_site(d, 300)
+            rc, out, err = self._run_hpc_run(
+                d, ["--site", "t", "--timeout", "600", "--dry-run", "-"]
+            )
+            self.assertEqual(rc, 0, err)
+            self.assertIn(f"timeout --kill-after={transport.WATCHDOG_KILL_AFTER} 585 ", out)
+
+    def test_hpc_run_zero_timeout_exits_64(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self._write_site(d, 300)
+            rc, _out, err = self._run_hpc_run(
+                d, ["--site", "t", "--timeout", "0", "--dry-run", "-"]
+            )
+            self.assertEqual(rc, transport.EXIT_USAGE)
+            self.assertIn("--timeout must be positive", err)
+
+    def test_hpc_check_prints_non_default_timeout_only(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self._write_site(d, 300)
+            rc, out, err = self._run_hpc_check(d)
+            self.assertEqual(rc, 0, err)
+            self.assertIn("t: hpc-run default timeout 300s (watchdog 285s)", out)
+
+            self._write_site(d, 120)
+            rc, out, err = self._run_hpc_check(d)
+            self.assertEqual(rc, 0, err)
+            self.assertNotIn("default timeout", out)

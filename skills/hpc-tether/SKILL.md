@@ -56,10 +56,15 @@ Remote paths are absolute or `role:relative/path`, using the site's `[paths]`.
   watchdog notice means it was killed on the cluster. A plain local timeout
   means the transport stalled, and the remote may still be running: check
   before retrying.
-- **Size `--timeout` to the work, never to the Bash tool.** If a payload may
-  run past ~5 minutes, run the Bash call with `run_in_background: true` and
-  give a generous `--timeout` (2–3× the estimate; 3600 is fine). Never above
-  ~540 on a foreground call. Work of hours or heavy memory is a batch job.
+- **Size `--timeout` to the work, never to the Bash tool.** `hpc-run`
+  defaults to `--timeout 120` (**105 s** remote watchdog) unless the site
+  sets `[policy] default_timeout` (shown by `hpc-check` when non-default).
+  Pass `--timeout` explicitly (2–3× the estimate) whenever a payload loops
+  over many files, runs an archive or analysis script, or may take more than
+  ~1 minute. If a payload may run past ~5 minutes, run the Bash call with
+  `run_in_background: true` and give a generous `--timeout` (3600 is fine).
+  Never above ~540 on a foreground call. Work of hours or heavy memory is a
+  batch job.
 - A child that leaves the process group (`setsid`, a daemon) can survive the
   watchdog: look again after a payload that backgrounds work.
 - **An `sbatch` with a literal `-J`/`--job-name`** first checks the queue on

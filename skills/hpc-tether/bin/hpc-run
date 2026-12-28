@@ -447,10 +447,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--timeout",
         type=int,
-        default=transport.DEFAULT_TIMEOUT,
+        default=None,
         metavar="SEC",
-        help=f"local wall-clock limit (default: {transport.DEFAULT_TIMEOUT}); "
-        "the remote watchdog is sized just below it. Size it to the work: "
+        help=f"local wall-clock limit (default: site [policy] default_timeout, "
+        f"or {transport.DEFAULT_TIMEOUT}); "
+        f"the remote watchdog is sized {transport.WATCHDOG_MARGIN}s below it. Size it to the work: "
         "above ~540, make the Bash call with run_in_background, since a "
         "foreground Bash call is capped at 10 minutes",
     )
@@ -468,7 +469,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.timeout <= 0:
+    if args.timeout is not None and args.timeout <= 0:
         print("hpc-run: --timeout must be positive", file=sys.stderr)
         return transport.EXIT_USAGE
 
@@ -477,6 +478,8 @@ def main(argv: list[str] | None = None) -> int:
     except site_mod.SiteError as exc:
         print(f"hpc-run: {exc}", file=sys.stderr)
         return transport.EXIT_USAGE
+
+    timeout = args.timeout if args.timeout is not None else target.default_timeout
 
     script = _read_script(args.script)
 
@@ -612,7 +615,7 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
         sys.stdout.write(
             transport.build_payload(
-                target, script, local_timeout=args.timeout, trust_uses=uses,
+                target, script, local_timeout=timeout, trust_uses=uses,
                 job_names=job_names, origin_checks=origin_checks,
             )
         )
@@ -620,7 +623,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         result = transport.run_remote(
-            target, script, timeout=args.timeout, trust_uses=uses,
+            target, script, timeout=timeout, trust_uses=uses,
             record_body=True,
             job_names=job_names,
             origin_checks=origin_checks,

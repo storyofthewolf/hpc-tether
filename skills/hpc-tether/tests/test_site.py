@@ -211,3 +211,22 @@ def test_repo_role_clashing_with_a_path_refused(monkeypatch, tmp_path):
     text = NEW.replace('scratch = "/scratch/u/tmp"', 'scratch = "/scratch/u/tmp"\nrepo = "/x/y"')
     with pytest.raises(site.SiteError, match="already a path role"):
         _write(tmp_path, monkeypatch, text)
+
+
+def test_default_timeout_omitted_uses_120(monkeypatch, tmp_path):
+    s = _write(tmp_path, monkeypatch, NEW)
+    assert s.default_timeout == 120
+
+
+def test_default_timeout_custom_loads(monkeypatch, tmp_path):
+    text = NEW.replace("nc_max_read_mb = 50", "nc_max_read_mb = 50\ndefault_timeout = 300")
+    s = _write(tmp_path, monkeypatch, text)
+    assert s.default_timeout == 300
+    assert s.warnings == ()
+
+
+@pytest.mark.parametrize("raw_value", ["0", "14", "-5", "86401", "true", '"300"', "120.5"])
+def test_bad_default_timeout_refused(monkeypatch, tmp_path, raw_value):
+    text = NEW.replace("nc_max_read_mb = 50", f"nc_max_read_mb = 50\ndefault_timeout = {raw_value}")
+    with pytest.raises(site.SiteError, match="default_timeout"):
+        _write(tmp_path, monkeypatch, text)

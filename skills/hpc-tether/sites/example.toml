@@ -49,6 +49,12 @@ profile = "observe"
 # it, the work belongs in a script in one of your repos.
 # nc_max_read_mb = 100
 
+# Default local wall-clock timeout in seconds for `hpc-run` (default 120;
+# 15 to 86400). The remote watchdog fires 15 s earlier (e.g. 105 s for 120 s).
+# Raise this if your routine multi-file or analysis scripts regularly run
+# longer than ~1.5 minutes.
+# default_timeout = 120
+
 # Sandbox: directories where what the profile already allows needs no
 # approval -- writes and pushes into them, sbatch of a job script in them,
 # code run after `cd` into one (improvise). Everything else asks as before.

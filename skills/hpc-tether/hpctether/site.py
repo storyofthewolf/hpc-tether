@@ -110,6 +110,10 @@ class Site:
     #: what the profile allows runs with no token (design.md, "The sandbox").
     #: A single one is also the path role ``sandbox`` ($HPC_SANDBOX).
     sandbox_roots: list[str] = field(default_factory=list)
+    #: Default local wall-clock timeout in seconds for ``hpc-run`` (``[policy]
+    #: default_timeout``). The remote watchdog is sized 15s below it. Matches
+    #: ``transport.DEFAULT_TIMEOUT`` without importing ``transport`` here.
+    default_timeout: int = 120
 
     def allows(self, level: str) -> bool:
         """True if this site's profile permits what ``level`` requires."""
@@ -398,6 +402,14 @@ def load(name: str | None = None) -> Site:
     if isinstance(nc_max, bool) or not isinstance(nc_max, int) or not 1 <= nc_max <= 100_000:
         raise SiteError(f"{path}: nc_max_read_mb must be a whole number of MB, 1 to 100000")
 
+    default_timeout = policy.get("default_timeout", 120)
+    if (isinstance(default_timeout, bool) or not isinstance(default_timeout, int)
+            or not 15 <= default_timeout <= 86400):
+        raise SiteError(
+            f"{path}: [policy] default_timeout must be a whole number of "
+            "seconds, 15 to 86400"
+        )
+
     repos = _load_repos(raw.get("repos", {}), path)
 
     # A repo's role names its checkout ($HPC_REPO); trusted repos are the
@@ -449,6 +461,7 @@ def load(name: str | None = None) -> Site:
         root_confirm=root_confirm,
         warnings=tuple(warnings),
         sandbox_roots=sandbox_roots,
+        default_timeout=default_timeout,
     )
 
 
@@ -507,7 +520,7 @@ _TOP_KEYS = frozenset({
 #: Keys each new-style table may hold. Strict, like [repos]: a misspelled
 #: key in [policy] would otherwise silently leave a default in force.
 _POLICY_KEYS = frozenset({"profile", "write_roots", "protected", "nc_max_read_mb",
-                          "sandbox_roots"})
+                          "sandbox_roots", "default_timeout"})
 _FILESYSTEM_KEYS = frozenset({"home", "aliases"})
 _ENVIRONMENT_KEYS = frozenset({"python_bin"})
 

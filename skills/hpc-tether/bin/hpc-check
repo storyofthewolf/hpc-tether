@@ -61,6 +61,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{target.name}: master live on {target.host} -- {message}")
         print(f"{target.name}: profile {target.profile} -- "
               f"{profile_mod.SUMMARY[target.profile]}")
+        if target.default_timeout != transport.DEFAULT_TIMEOUT:
+            print(f"{target.name}: hpc-run default timeout {target.default_timeout}s "
+                  f"(watchdog {transport.watchdog_budget(target.default_timeout)}s)")
         for root in target.sandbox_roots:
             print(f"{target.name}: sandbox {root} -- what the profile "
                   "allows runs there with no token")

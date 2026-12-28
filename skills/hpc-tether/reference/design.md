@@ -31,7 +31,11 @@ belongs in `lib/` under version control.
 
 Every payload runs under `timeout` on the cluster, sized just below the local
 `--timeout`, so a hung command dies on the login node rather than lingering as
-an orphan. GNU `timeout` signals the process group; a child that leaves the
+an orphan. `hpc-run` defaults to `--timeout 120` (a 105 s remote watchdog)
+unless `[policy] default_timeout` is set in the site file or `--timeout` is
+passed explicitly; multi-file and analysis scripts taking even 1–5 minutes
+need `--timeout` sized to the work so they are not killed near completion.
+GNU `timeout` signals the process group; a child that leaves the
 group (`setsid`, a daemon, a `disown`ed job) can survive.
 
 Inside the watchdog the script reaches its `bash` on file descriptor 3, and
