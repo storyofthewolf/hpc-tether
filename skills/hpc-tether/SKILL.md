@@ -9,7 +9,10 @@ The toolkit lives in the directory containing this `SKILL.md` (for example
 `<skill-dir>` or `${CLAUDE_PLUGIN_ROOT}/skills/hpc-tether` when exported).
 Paths below are relative to it; run each verb by its full path,
 `<skill-dir>/bin/hpc-check`. Every verb takes
-`--help` and `--site NAME`. The cluster gets only what it must run; heavy work
+`--help` and `--site NAME`. In a sandboxed shell, run `bin/hpc-*` outside the
+sandbox on the first call: each verb needs access to `<skill-dir>`,
+`~/.config/hpc-tether/sites/`, `~/.local/state/hpc-tether/`, and `~/.ssh/`
+(`config` and control sockets). The cluster gets only what it must run; heavy work
 happens locally. **Never copy, clone or push this toolkit to a cluster.** The
 toolkit steers and catches common mistakes; it is not a security boundary.
 Why each rule exists, and what it does not catch: `reference/design.md`.
