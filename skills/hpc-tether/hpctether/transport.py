@@ -157,7 +157,9 @@ def check_master(site: Site) -> tuple[bool, str]:
     Runs ``ssh -O check``, which touches the local socket only -- it does not
     open a connection and costs nothing on the remote.
     """
-    argv = ["ssh", *SSH_BASE_OPTS, "-O", "check", site.host]
+    # Override LogLevel Quiet (recommended in reference/setup.md) so a missing
+    # or stale socket reports OpenSSH's error instead of "(no output)".
+    argv = ["ssh", *SSH_BASE_OPTS, "-o", "LogLevel=ERROR", "-O", "check", site.host]
     try:
         proc = subprocess.run(
             argv, capture_output=True, text=True, timeout=15, check=False

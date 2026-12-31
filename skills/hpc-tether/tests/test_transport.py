@@ -685,3 +685,15 @@ class TestSiteDefaultTimeout(unittest.TestCase):
             rc, out, err = self._run_hpc_check(d)
             self.assertEqual(rc, 0, err)
             self.assertNotIn("default timeout", out)
+
+    def test_check_master_overrides_log_level_quiet(self):
+        from unittest import mock
+
+        site = Site(name="t", host="example.invalid", user="u", scheduler="slurm", paths={})
+        fake_proc = mock.Mock(returncode=255, stdout="", stderr="Control socket connect: No such file or directory\n")
+        with mock.patch("hpctether.transport.subprocess.run", return_value=fake_proc) as run_mock:
+            live, msg = transport.check_master(site)
+        self.assertFalse(live)
+        self.assertIn("Control socket connect", msg)
+        argv = run_mock.call_args.args[0]
+        self.assertIn("LogLevel=ERROR", argv)
