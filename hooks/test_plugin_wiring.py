@@ -58,6 +58,19 @@ class TestHooksJson(unittest.TestCase):
                         out = json.loads(p.stdout)["hookSpecificOutput"]
                         self.assertEqual(out["permissionDecision"], "ask")
 
+    def test_codex_guards_deny_tokens_and_site_patches(self):
+        patch_event = {"tool_name": "apply_patch", "cwd": os.path.expanduser("~"),
+                       "tool_input": {"command": "*** Begin Patch\n"
+                                                 "*** Delete File: .config/hpc-tether/sites/x.toml\n"
+                                                 "*** End Patch\n"}}
+        for args, event in ((["approve_hpc_writes.py", "--codex"], EVENT),
+                            (["protect_site_file.py"], patch_event)):
+            with self.subTest(hook=args[0]):
+                p = subprocess.run([PYTHONS[0], str(ROOT / "hooks" / args[0]), *args[1:]],
+                                   input=json.dumps(event), capture_output=True, text=True)
+                self.assertEqual(p.returncode, 0, p.stderr)
+                self.assertEqual(json.loads(p.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
 
 class TestManifests(unittest.TestCase):
     def test_plugin_and_marketplace_agree(self):

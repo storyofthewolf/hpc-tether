@@ -59,10 +59,12 @@ def _receipts():
 
 
 def _version() -> str:
-    try:
-        return json.loads((PLUGIN_ROOT / ".claude-plugin" / "plugin.json").read_text())["version"]
-    except (OSError, ValueError, KeyError):
-        return "?"
+    for manifest in (".claude-plugin", ".codex-plugin"):
+        try:
+            return json.loads((PLUGIN_ROOT / manifest / "plugin.json").read_text())["version"]
+        except (OSError, ValueError, KeyError):
+            continue
+    return "?"
 
 
 def _entries() -> list[dict]:
@@ -171,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Show hpc-tether's settings and what this session sent. Local only.",
         epilog="Exit: 0 printed, 64 usage.")
     parser.add_argument("--session", metavar="ID",
-                        help="a Claude Code session id (default: the running session, "
+                        help="a session id (default: the running session, "
                              "else the most recent one in the log)")
     parser.add_argument("--last", type=int, default=5, metavar="N",
                         help="show the session's last N calls (default 5; 0 for none)")
@@ -185,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
         print(line)
 
     entries = _entries()
-    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    session = audit.session_id()
     note = ""
     if args.session:
         # The 8-character prefix the receipts and hpc-audit show is enough.
@@ -199,10 +201,10 @@ def main(argv: list[str] | None = None) -> int:
     if not session:
         with_session = [e for e in entries if e.get("session")]
         if not with_session:
-            print("no Claude Code session in the audit log yet")
+            print("no agent session in the audit log yet")
             return transport.EXIT_OK
         session = with_session[-1]["session"]
-        note = " (most recent in the log; not run under Claude Code)"
+        note = " (most recent session in the log)"
     lines = session_lines(entries, session, args.last, rec)
     lines[0] += note
     lines.insert(1, "this session: " + unattended.describe(unattended.current(session)))

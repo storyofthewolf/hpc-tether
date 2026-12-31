@@ -190,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--last", type=int, default=50, metavar="N",
                         help="show the last N entries (default 50)")
     parser.add_argument("--session", metavar="ID",
-                        help="only entries from this Claude Code session id "
+                        help="only entries from this agent session id "
                         "('current' for the running session)")
     parser.add_argument("--writes", action="store_true",
                         help="only entries run with a confirmation token, or refused")

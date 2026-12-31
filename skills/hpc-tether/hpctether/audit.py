@@ -18,8 +18,8 @@ are the user's to prune by hand. Append-only from this module's point of
 view; mode 0600. Each line:
 
     ts            ISO-8601 UTC
-    session       Claude Code session id when run under one, else ""
-    agent         true when run under Claude Code (CLAUDECODE is set)
+    session       Codex thread or Claude Code session id, else ""
+    agent         true when run under Codex or Claude Code
     verb          the bin/ tool that ran (basename of argv[0])
     argv          its arguments, joined
     tokens        which confirmation flags were present on that command line
@@ -135,11 +135,17 @@ def existing_months() -> list[str]:
                   for p in directory.glob("audit-*.jsonl"))
 
 
+def session_id() -> str:
+    if os.environ.get("CLAUDECODE") or "CLAUDE_CODE_SESSION_ID" in os.environ:
+        return os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    return os.environ.get("CODEX_THREAD_ID", "")
+
+
 def _context() -> dict:
     argv = sys.argv
     return {
-        "session": os.environ.get("CLAUDE_CODE_SESSION_ID", ""),
-        "agent": bool(os.environ.get("CLAUDECODE")),
+        "session": session_id(),
+        "agent": bool(os.environ.get("CODEX_THREAD_ID") or os.environ.get("CLAUDECODE")),
         "verb": Path(argv[0]).name if argv else "",
         "argv": " ".join(argv[1:]),
         "tokens": [t for t in _TOKENS

@@ -161,8 +161,10 @@ session runs jobs and your trusted scripts but no code the agent writes.
   per-write approval prompts, site-file protection) is built in for
   **Antigravity** (root `plugin.json` + `hooks.json`) and **Claude Code**
   (`.claude-plugin/` + `hooks/hooks.json`) through a shared `hooks/harness.py`
-  adapter. **Codex and other `SKILL.md` agents** can use the skill and CLI
-  tools directly, with the profile and payload guard enforced by the toolkit.
+  adapter. The **Codex** plugin registers the raw SSH guard, site-file
+  protection, and receipts. It declines commands that carry a confirmation
+  token so the owner can run the command directly. Other `SKILL.md` agents
+  can use the skill and CLI tools with the toolkit's profile and payload guard.
 - SLURM only. Tested on one cluster: a gateway login with 2FA, GPFS storage.
 
 ## Requirements
@@ -209,6 +211,9 @@ Antigravity loads root `plugin.json`, root `hooks.json`, and
 ```
 
 ### OpenAI Codex and other `SKILL.md` agents
+
+For Codex with the local Wolf Tools marketplace, install
+`hpc-tether@wolf-tools` and review its hooks in `/hooks`.
 
 Clone the repository and point your agent's skill path (e.g., `~/.agents/skills/`
 or `.agents/skills/`) at `skills/hpc-tether/`.

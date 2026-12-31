@@ -193,7 +193,16 @@ def main():
     ev = harness.parse(payload)
     dirs = protected_dirs()
     what = None
-    if ev["kind"] == "edit":
+    if ev["raw_tool"] == "apply_patch":
+        command = (payload.get("tool_input") or {}).get("command") or ""
+        for line in command.splitlines():
+            header = re.match(r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)", line)
+            if header:
+                path = os.path.join(ev["cwd"] or os.getcwd(), header[1].strip())
+                if _under(path, dirs):
+                    what = f"apply_patch on {path}"
+                    break
+    elif ev["kind"] == "edit":
         path = ev["path"]
         if path and _under(path, dirs):
             what = f"{ev['raw_tool']} on {path}"

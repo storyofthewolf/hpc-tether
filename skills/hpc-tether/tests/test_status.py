@@ -35,7 +35,8 @@ class TestStatus(unittest.TestCase):
         self.log = root / "audit.jsonl"
         self.sites = root / "sites"
         self.sites.mkdir()
-        self.env = {k: v for k, v in os.environ.items() if k != "CLAUDE_CODE_SESSION_ID"}
+        self.env = {k: v for k, v in os.environ.items()
+                    if k not in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID")}
         self.env.update(HPC_TETHER_AUDIT=str(self.log), HPC_TETHER_SITES=str(self.sites))
 
     def tearDown(self):
@@ -56,7 +57,7 @@ class TestStatus(unittest.TestCase):
         rc, out, _ = self.run_status()
         self.assertEqual(rc, 0)
         self.assertIn("no site file in", out)
-        self.assertIn("no Claude Code session in the audit log yet", out)
+        self.assertIn("no agent session in the audit log yet", out)
 
     def test_tally_for_the_running_session(self):
         self.write(
@@ -90,11 +91,18 @@ class TestStatus(unittest.TestCase):
         self.assertEqual(rc, 64)
         self.assertIn("matches 2 sessions", err)
 
-    def test_outside_claude_code_uses_most_recent_session(self):
+    def test_outside_agent_uses_most_recent_session(self):
         self.write(entry(session="first-1"), entry(session="second-2", verb="hpc-jobs"))
         rc, out, _ = self.run_status()
         self.assertIn("session second-2: 1 cluster calls", out)
-        self.assertIn("most recent in the log", out)
+        self.assertIn("most recent session in the log", out)
+
+    def test_codex_status_uses_the_current_thread(self):
+        self.env["CODEX_THREAD_ID"] = "codex-one"
+        self.write(entry(session="codex-one"), entry(session="other-session"))
+        rc, out, _ = self.run_status()
+        self.assertEqual(rc, 0)
+        self.assertIn("session codex-on: 1 cluster calls", out)
 
     def test_session_with_nothing_yet(self):
         self.write(entry(session="someone-else"))

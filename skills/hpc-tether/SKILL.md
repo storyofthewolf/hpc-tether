@@ -97,6 +97,10 @@ current level allows.
 write and a code run still need their token, and the user is asked, except
 inside the sandbox.
 
+In Codex, show the user the exact token-bearing command and payload to run
+in their own terminal. The plugin's Codex hook blocks these calls because
+Codex cannot request a fresh approval from a pre-tool hook.
+
 ## The sandbox and unattended sessions
 
 If the site sets `[policy] sandbox_roots` (`hpc-trust list` shows them; a

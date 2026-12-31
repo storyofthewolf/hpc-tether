@@ -1,0 +1,14 @@
+{
+  "name": "hpc-tether",
+  "version": "1.3.1",
+  "description": "Guarded, audited access to SLURM clusters.",
+  "author": {
+    "name": "Eric Wolf"
+  },
+  "interface": {
+    "displayName": "HPC Tether",
+    "shortDescription": "Guarded, audited access to SLURM clusters."
+  },
+  "skills": "./skills/",
+  "hooks": "./hooks/codex.json"
+}

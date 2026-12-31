@@ -24,7 +24,8 @@ would otherwise be the agent approving itself.
 What it does not cover: a program the agent writes that reaches the
 ControlMaster socket itself (Python importing hpctether, or shelling out to
 ssh). That is outside any command-line check; sandboxing is the control for
-it. Under Codex there is no hook, and the tokens are the only check.
+it. Codex cannot force a fresh prompt from PreToolUse, so its hook denies
+token-bearing commands and sends the owner to their own terminal.
 
 Reads, and trusted scripts at `operate`, carry no token and never prompt.
 """
@@ -371,7 +372,7 @@ def _unattended(session: str) -> dict | None:
         return None
 
 
-def decide(payload: dict) -> dict | None:
+def decide(payload: dict, *, codex: bool = False) -> dict | None:
     """The hook's decision for one PreToolUse event, or None to stay silent."""
     ev = harness.parse(payload)
     if ev["kind"] != "shell":
@@ -410,6 +411,9 @@ def decide(payload: dict) -> dict | None:
     if what and _all_refused(command, what):
         return None  # the guard refuses it locally and sends nothing
     head = ("hpc-tether: this %s.\n" % what) if what else ""
+    if codex:
+        return _decision("deny", head + "Run the exact command in your own terminal "
+                         "if you authorize these options: " + "; ".join(lines), proto)
     return _decision("ask", head + "Approving " + "; ".join(lines), proto)
 
 
@@ -418,7 +422,7 @@ def main() -> int:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
         return 0
-    result = decide(payload)
+    result = decide(payload, codex="--codex" in sys.argv)
     if result is not None:
         json.dump(result, sys.stdout)
     return 0

@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {"type": "command", "command": "python3 \"$PLUGIN_ROOT/hooks/block_raw_ssh.py\"", "timeout": 10},
+          {"type": "command", "command": "python3 \"$PLUGIN_ROOT/hooks/approve_hpc_writes.py\" --codex", "timeout": 10}
+        ]
+      },
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {"type": "command", "command": "python3 \"$PLUGIN_ROOT/hooks/protect_site_file.py\"", "timeout": 10}
+        ]
+      }
+    ],
+    "SessionStart": [
+      {"hooks": [
+        {"type": "command", "command": "python3 \"$PLUGIN_ROOT/hooks/receipts.py\" --codex", "timeout": 20}
+      ]}
+    ],
+    "PostToolUse": [
+      {"matcher": "Bash", "hooks": [
+        {"type": "command", "command": "python3 \"$PLUGIN_ROOT/hooks/receipts.py\" --codex", "timeout": 10}
+      ]}
+    ]
+  }
+}

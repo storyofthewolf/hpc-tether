@@ -111,9 +111,19 @@ class TestTotals(unittest.TestCase):
 
 class TestAdmit(unittest.TestCase):
     def test_no_session_no_budget(self):
-        with _Session(session=""):
+        with _Session(session=""), mock.patch.dict(os.environ, {"CODEX_THREAD_ID": "codex-parent"}):
             self.assertIsNone(budget.session_totals())
             self.assertIsNone(budget.admit(SITE, 50 * GB, 0, "pull"))
+
+    def test_codex_session_has_its_own_budget(self):
+        with _Session() as s, mock.patch.dict(os.environ, {"CODEX_THREAD_ID": "codex-parent"}):
+            s.pulled(1 * GB)
+            self.assertEqual(audit.session_id(), "sess-1")
+            self.assertEqual(budget.session_totals()["in_bytes"], 1 * GB)
+            os.environ.pop("CLAUDE_CODE_SESSION_ID")
+            os.environ.pop("CLAUDECODE")
+            self.assertEqual(audit.session_id(), "codex-parent")
+            self.assertEqual(budget.session_totals()["in_bytes"], 0)
 
     def test_within_budget_passes_silently(self):
         with _Session() as s:

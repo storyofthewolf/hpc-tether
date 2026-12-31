@@ -396,7 +396,8 @@ def record_plugin_root():
 
 def on_start(event):
     """Silent: record the plugin's place and start receipts from now."""
-    record_plugin_root()
+    if "--codex" not in sys.argv:
+        record_plugin_root()
     ev = harness.parse(event)
     session = ev["session_id"]
     if session and ev["source"] not in ("resume", "compact"):
